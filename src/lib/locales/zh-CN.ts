@@ -4,6 +4,8 @@ export default {
     settings: {
         importThemeFailed: '无法导入主题。请检查 URL 后重试。',
         title: '设置',
+        search: '搜索设置',
+        searchNoResults: '未找到设置。',
         editor: '编辑器',
         preview: '预览',
         appearance: '外观',
