@@ -17,7 +17,7 @@ import { localSrc } from '../utils/markdown.js';
 import { closeCodeFence, editableFenceSchema, openCodeFence } from './codeFence.js';
 import { frontmatter, math, protectSource, sourceBlock, SourceDocument } from './source.js';
 import { selectInlineCode } from './markRange.js';
-import { findPlugin, findStatus, refreshFind, stepFind, type FindQuery, type FindStatus } from './find.js';
+import { findPlugin, findStatus, isReplaceKey, refreshFind, replaceAllFind, replaceFind, stepFind, type FindQuery, type FindStatus } from './find.js';
 import { trackLiveTab } from './tabs.js';
 import { markdownPlainText } from '../utils/wordCount.js';
 
@@ -29,6 +29,8 @@ type Host = {
 	command(action: string): void;
 	/** 편집이나 다시 읽기로 찾은 결과가 바뀌었을 때. 찾는 중일 때만 부른다. */
 	found?(status: FindStatus): void;
+	/** 단축키를 플랫폼에 맞게 읽는 데 쓴다. 없으면 Windows로 본다. */
+	platform?(): 'macos' | 'windows';
 };
 type Surface = 'live' | 'source';
 type TabEditors = { panes: Map<Surface, Promise<LiveEditor>>; lastEdit?: { editor: LiveEditor; text: string } };
@@ -147,6 +149,10 @@ export class LiveEditor {
 							const tr = state.tr.insert(pos, state.schema.nodes.paragraph.create());
 							view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1)).scrollIntoView());
 						}
+						return true;
+					}
+					if (isReplaceKey(event, this.host?.platform?.() ?? 'windows')) {
+						this.host?.command('replace');
 						return true;
 					}
 					if (mod && !event.shiftKey && !event.altKey && ['v','c','x','f'].includes(event.key.toLowerCase())) {
@@ -324,6 +330,23 @@ export class LiveEditor {
 		const tr = stepFind(this.view.state, back);
 		if (tr) this.view.dispatch(tr);
 		return findStatus(this.view.state);
+	}
+	/** 가리키는 결과를 바꾸고 다음 결과를 가리킨다. 선택이 결과 위에 있지 않으면 다음 결과로 옮기기만 한다. */
+	replace(replacement: string): FindStatus {
+		if (this.host?.editable()) {
+			const tr = replaceFind(this.view.state, this.findQuery, replacement);
+			// 바꾸기 한 번이 실행 취소 한 번이 되도록 앞뒤 입력과 묶지 않는다.
+			if (tr) this.view.dispatch(closeHistory(tr));
+		}
+		return findStatus(this.view.state);
+	}
+	/** 찾은 결과를 모두 바꾸고 바꾼 개수를 돌려준다. 실행 취소 한 번으로 모두 되돌린다. */
+	replaceAll(replacement: string): number {
+		if (!this.host?.editable()) return 0;
+		const result = replaceAllFind(this.view.state, this.findQuery, replacement);
+		if (!result) return 0;
+		this.view.dispatch(closeHistory(result.tr));
+		return result.count;
 	}
 	/** 강조를 지운다. 마지막으로 가리킨 결과는 선택된 채로 둔다. */
 	endSearch() {

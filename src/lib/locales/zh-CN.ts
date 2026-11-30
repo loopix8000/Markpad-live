@@ -276,7 +276,12 @@ export default {
         matchCount: '第 {{current}} 项，共 {{total}} 项',
         noMatches: '没有结果',
         caseSensitive: '区分大小写',
-        wholeWord: '全词匹配'
+        wholeWord: '全词匹配',
+        replacePlaceholder: '替换',
+        replace: '替换',
+        replaceAll: '全部替换',
+        toggleReplace: '切换替换',
+        replacedCount: '已替换 {{count}} 处'
     },
     toast: {
         recoveryFailed: '无法保留未保存的更改。',

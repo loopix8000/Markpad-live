@@ -76,6 +76,13 @@ export type ShortcutEntry = {
 	 * `chords[0]`; the panel shows all of them.
 	 */
 	readonly chords: readonly string[];
+	/**
+	 * The chords on macOS, where they are not `chords`. Replace is the one user:
+	 * `Cmd+H` is Hide in every Mac app, so macOS gets `Cmd+Opt+F` as VS Code does,
+	 * while Windows and Linux keep the `Ctrl+H` every editor there uses. Read
+	 * through `chordsFor`, never directly.
+	 */
+	readonly macosChords?: readonly string[];
 	readonly group: ShortcutGroup;
 	/** `Editor.svelte` registers this chord on a Monaco action whose id is `id`. */
 	readonly editorAction?: true;
@@ -412,6 +419,16 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 		documentCommands: ['find'],
 	},
 	{
+		id: 'find-replace',
+		labelKey: 'find.replace',
+		// Opens the editor's find bar with the replace row; the preview has nothing to replace.
+		hintKey: 'settings.toolbarEditOrSplit',
+		chords: ['Mod+H'],
+		macosChords: ['Mod+Alt+F'],
+		group: 'view',
+		editorAction: true,
+	},
+	{
 		id: 'app-settings',
 		labelKey: 'menu.settings',
 		chords: ['Mod+,'],
@@ -581,6 +598,11 @@ export function formatChord(chord: string, modifier: 'Cmd' | 'Ctrl'): string {
 	return chord.replace(/\b(?:Mod|Alt)\b/g, (token) => words[token]);
 }
 
+/** The chords `entry` advertises on `platform` (a `settings.osType`, `'unknown'` included). */
+export function chordsFor(entry: ShortcutEntry, platform: string): readonly string[] {
+	return (platform === 'macos' && entry.macosChords) || entry.chords;
+}
+
 const byId = new Map(SHORTCUTS.map((entry) => [entry.id, entry]));
 
 /**
@@ -590,7 +612,8 @@ const byId = new Map(SHORTCUTS.map((entry) => [entry.id, entry]));
  */
 export function shortcutLabel(id: string, modifier: 'Cmd' | 'Ctrl'): string | undefined {
 	const entry = byId.get(id);
-	return entry ? formatChord(entry.chords[0], modifier) : undefined;
+	// `Cmd` is macOS: `modifierFor` is the only thing that produces it.
+	return entry ? formatChord(chordsFor(entry, modifier === 'Cmd' ? 'macos' : 'windows')[0], modifier) : undefined;
 }
 
 type ShortcutSection = {
@@ -609,7 +632,7 @@ export function shortcutSections(platform: ShortcutPlatform): ShortcutSection[] 
 			id: entry.id,
 			labelKey: (platform === 'macos' && entry.macosLabelKey) || entry.labelKey,
 			hintKey: entry.hintKey,
-			chords: entry.chords.map((chord) => formatChord(chord, modifier)),
+			chords: chordsFor(entry, platform).map((chord) => formatChord(chord, modifier)),
 		})),
 	}));
 }

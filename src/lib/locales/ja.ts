@@ -274,7 +274,12 @@ export default {
         matchCount: '{{current}} / {{total}}',
         noMatches: '結果なし',
         caseSensitive: '大文字と小文字を区別',
-        wholeWord: '単語単位で検索'
+        wholeWord: '単語単位で検索',
+        replacePlaceholder: '置換',
+        replace: '置換',
+        replaceAll: 'すべて置換',
+        toggleReplace: '置換の切り替え',
+        replacedCount: '{{count}} 件を置換'
     },
     toast: {
         diagramCopied: 'ダイアグラムを画像としてコピーしました',

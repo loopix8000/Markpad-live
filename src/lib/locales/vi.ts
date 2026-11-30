@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} / {{total}}',
         noMatches: 'Không có kết quả',
         caseSensitive: 'Phân biệt hoa thường',
-        wholeWord: 'Khớp toàn bộ từ'
+        wholeWord: 'Khớp toàn bộ từ',
+        replacePlaceholder: 'Thay thế',
+        replace: 'Thay thế',
+        replaceAll: 'Thay thế tất cả',
+        toggleReplace: 'Hiện/ẩn thay thế',
+        replacedCount: 'Đã thay {{count}}'
     },
     toast: {
         diagramCopied: 'Đã sao chép sơ đồ dưới dạng ảnh',

@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} din {{total}}',
         noMatches: 'Niciun rezultat',
         caseSensitive: 'Potrivire majuscule/minuscule',
-        wholeWord: 'Potrivire cuvânt întreg'
+        wholeWord: 'Potrivire cuvânt întreg',
+        replacePlaceholder: 'Înlocuiește',
+        replace: 'Înlocuiește',
+        replaceAll: 'Înlocuiește tot',
+        toggleReplace: 'Afișează/ascunde înlocuirea',
+        replacedCount: 'Înlocuite: {{count}}'
     },
     toast: {
         diagramCopied: 'Diagrama a fost copiată ca imagine',

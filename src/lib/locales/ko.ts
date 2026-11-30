@@ -274,7 +274,12 @@ export default {
         matchCount: '{{current}} / {{total}}',
         noMatches: '결과 없음',
         caseSensitive: '대소문자 구분',
-        wholeWord: '단어 단위로 찾기'
+        wholeWord: '단어 단위로 찾기',
+        replacePlaceholder: '바꿀 내용',
+        replace: '바꾸기',
+        replaceAll: '모두 바꾸기',
+        toggleReplace: '바꾸기 열기/닫기',
+        replacedCount: '{{count}}개 바꿈'
     },
     toast: {
         diagramCopied: '다이어그램을 이미지로 복사했습니다',

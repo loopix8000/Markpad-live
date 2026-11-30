@@ -1,4 +1,4 @@
-import type { Node } from '@milkdown/kit/prose/model';
+import { Fragment, Mark, type Node } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { findInText, type FindOptions } from '../utils/findText.js';
@@ -153,4 +153,94 @@ function pointAt(tr: Transaction, ranges: Range[], index: number): Transaction {
 	const range = ranges[index];
 	if (!range) return tr;
 	return tr.setSelection(TextSelection.create(tr.doc, range.from, range.to)).scrollIntoView();
+}
+
+function replaceRange(tr: Transaction, range: Range, replacement: string): Transaction {
+	// 바꿀 말이 비어 있으면 찾은 글자를 지운다. 글자를 넣을 때는 그 자리의 서식(굵게, 링크 등)을 이어받는다.
+	return replacement ? tr.insertText(replacement, range.from, range.to) : tr.delete(range.from, range.to);
+}
+
+/**
+ * 가리키는 결과를 `replacement`로 바꾸고, 바꾼 글자 뒤의 다음 결과를 가리킨다.
+ *
+ * 선택이 가리키는 결과 위에 있지 않으면 바꾸지 않고 다음 결과로 옮기기만 한다. 사용자가 무엇이 바뀔지
+ * 먼저 보고 나서 바꾸게 하려는 것으로, VS Code와 같다. 결과가 없으면 null. `query`는 플러그인에 준 것과 같아야 한다.
+ */
+export function replaceFind(state: EditorState, query: FindQuery, replacement: string): Transaction | null {
+	const value = key.getState(state);
+	if (!value || value.ranges.length === 0) return null;
+	const current = value.ranges[value.active];
+	const { from, to } = state.selection;
+	if (!current || current.from !== from || current.to !== to) return stepFind(state, false);
+	const tr = replaceRange(state.tr, current, replacement);
+	// 바꾼 글자 안에서 다시 찾지 않는다. "cat"을 "cats"로 바꾸면 방금 넣은 "cat"이 또 걸리기 때문이다.
+	const end = current.from + replacement.length;
+	const { ranges } = findRanges(tr.doc, query);
+	const next = ranges.findIndex(r => r.from >= end);
+	const index = next < 0 ? 0 : next;
+	return pointAt(tr.setMeta(key, { refresh: true, active: ranges.length ? index : -1 }), ranges, index);
+}
+
+/**
+ * 모든 결과를 한 번에 바꾸는 트랜잭션과 바꾼 개수. 실행 취소 한 번으로 모두 되돌릴 수 있게 트랜잭션 하나에 담는다.
+ * 표시 상한(`MAX_FIND_MATCHES`)과 상관없이 문서 전체를 바꾼다. 결과가 없으면 null.
+ *
+ * 결과마다 바꾸면 바꿀 때마다 문서를 새로 만들어서, 한 문단에 결과가 수천 개면 몇 초씩 걸린다.
+ * 그래서 결과가 있는 텍스트 블록마다 내용을 한 번에 다시 만든다.
+ */
+export function replaceAllFind(state: EditorState, query: FindQuery, replacement: string): { tr: Transaction; count: number } | null {
+	const { doc } = state;
+	const { ranges } = findRanges(doc, query, Infinity);
+	if (ranges.length === 0) return null;
+	// 결과는 블록 경계를 넘지 않으므로 시작 위치만 보고 블록별로 묶는다.
+	const blocks: { start: number; ranges: Range[] }[] = [];
+	for (const range of ranges) {
+		const start = doc.resolve(range.from).start();
+		const last = blocks.at(-1);
+		if (last?.start === start) last.ranges.push(range);
+		else blocks.push({ start, ranges: [range] });
+	}
+	const tr = state.tr;
+	// 뒤 블록부터 고쳐야 앞 블록의 위치가 어긋나지 않는다.
+	for (const { start, ranges: inBlock } of blocks.reverse()) {
+		const block = doc.resolve(start).parent;
+		const parts: Node[] = [];
+		let cursor = 0;
+		for (const range of inBlock) {
+			block.content.cut(cursor, range.from - start).forEach(node => parts.push(node));
+			// 바꾼 글자는 그 자리의 서식(굵게, 링크 등)을 이어받는다. `insertText`와 같은 규칙이다.
+			const marks = doc.resolve(range.from).marksAcross(doc.resolve(range.to)) ?? Mark.none;
+			if (replacement) parts.push(state.schema.text(replacement, marks));
+			cursor = range.to - start;
+		}
+		block.content.cut(cursor).forEach(node => parts.push(node));
+		// 서식이 같은 이웃 글자는 `fromArray`가 하나로 합친다.
+		tr.replaceWith(start, start + block.content.size, Fragment.fromArray(parts));
+	}
+	// 블록 내용을 통째로 바꾸면 그 안의 커서가 블록 끝으로 밀리므로, 바꾼 길이만큼만 옮겨 제자리에 둔다.
+	const shift = replacement.length - query.text.length;
+	const place = (pos: number) => {
+		let moved = pos;
+		for (const range of ranges) {
+			if (range.to <= pos) moved += shift;
+			else {
+				if (range.from < pos) moved = range.from + (moved - pos);
+				break;
+			}
+		}
+		return moved;
+	};
+	tr.setSelection(TextSelection.between(tr.doc.resolve(place(state.selection.from)), tr.doc.resolve(place(state.selection.to))));
+	return { tr: tr.setMeta(key, { refresh: true, active: -1 }).scrollIntoView(), count: ranges.length };
+}
+
+/** 바꾸기 단축키인지. macOS는 VS Code처럼 Cmd+Opt+F를 쓴다. Cmd+H는 앱 숨기기라 쓸 수 없다. 다른 곳은 Ctrl+H. */
+export function isReplaceKey(
+	event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+	platform: 'macos' | 'windows',
+): boolean {
+	if (event.shiftKey) return false;
+	// Opt를 누르면 key가 'ƒ' 같은 다른 글자가 되므로 macOS는 물리 키(code)로 본다.
+	if (platform === 'macos') return event.metaKey && event.altKey && !event.ctrlKey && event.code === 'KeyF';
+	return event.ctrlKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'h';
 }

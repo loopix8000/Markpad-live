@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} av {{total}}',
         noMatches: 'Ingen resultater',
         caseSensitive: 'Skill mellom store og små bokstaver',
-        wholeWord: 'Bare hele ord'
+        wholeWord: 'Bare hele ord',
+        replacePlaceholder: 'Erstatt',
+        replace: 'Erstatt',
+        replaceAll: 'Erstatt alle',
+        toggleReplace: 'Vis/skjul erstatt',
+        replacedCount: '{{count}} erstattet'
     },
     toast: {
         diagramCopied: 'Diagrammet er kopiert som bilde',

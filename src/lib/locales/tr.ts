@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} / {{total}}',
         noMatches: 'Sonuç yok',
         caseSensitive: 'Büyük/küçük harf eşleştir',
-        wholeWord: 'Tam sözcük eşleştir'
+        wholeWord: 'Tam sözcük eşleştir',
+        replacePlaceholder: 'Değiştir',
+        replace: 'Değiştir',
+        replaceAll: 'Tümünü değiştir',
+        toggleReplace: 'Değiştirmeyi göster/gizle',
+        replacedCount: '{{count}} değiştirildi'
     },
     toast: {
         diagramCopied: 'Diyagram resim olarak kopyalandı',

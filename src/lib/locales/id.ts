@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} dari {{total}}',
         noMatches: 'Tidak ada hasil',
         caseSensitive: 'Cocokkan huruf besar/kecil',
-        wholeWord: 'Cocokkan seluruh kata'
+        wholeWord: 'Cocokkan seluruh kata',
+        replacePlaceholder: 'Ganti',
+        replace: 'Ganti',
+        replaceAll: 'Ganti semua',
+        toggleReplace: 'Tampilkan/sembunyikan ganti',
+        replacedCount: '{{count}} diganti'
     },
     toast: {
         diagramCopied: 'Diagram disalin sebagai gambar',

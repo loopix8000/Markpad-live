@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} / {{total}}',
         noMatches: 'Nincs találat',
         caseSensitive: 'Kis- és nagybetűk megkülönböztetése',
-        wholeWord: 'Csak teljes szó'
+        wholeWord: 'Csak teljes szó',
+        replacePlaceholder: 'Csere',
+        replace: 'Csere',
+        replaceAll: 'Összes cseréje',
+        toggleReplace: 'Csere megjelenítése/elrejtése',
+        replacedCount: '{{count}} lecserélve'
     },
     toast: {
         diagramCopied: 'A diagram képként a vágólapra került',

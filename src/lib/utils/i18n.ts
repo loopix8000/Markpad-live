@@ -344,7 +344,12 @@ const en = {
         matchCount: '{{current}} of {{total}}',
         noMatches: 'No results',
         caseSensitive: 'Match case',
-        wholeWord: 'Match whole word'
+        wholeWord: 'Match whole word',
+        replacePlaceholder: 'Replace',
+        replace: 'Replace',
+        replaceAll: 'Replace all',
+        toggleReplace: 'Toggle replace',
+        replacedCount: '{{count}} replaced'
     },
     toast: {
         recoveryFailed: 'Could not keep unsaved changes.',

@@ -4,10 +4,12 @@
 	import { editorReadingPosition } from '../utils/editorPosition.js';
 	import { clipboardMarkdown, embedFile, writeSelection } from '../live/clipboard.js';
 	import type { LiveEditor } from '../live/editor.js';
-	import { MAX_FIND_MATCHES, type FindStatus } from '../live/find.js';
+	import { isReplaceKey, MAX_FIND_MATCHES, type FindStatus } from '../live/find.js';
 	import { settings, wheelZoomFactor } from '../stores/settings.svelte.js';
 	import { tabManager } from '../stores/tabs.svelte.js';
 	import { fontFamilyValue } from '../utils/fontFamily.js';
+	import { platformOf } from '../utils/platform.js';
+	import { modifierFor, shortcutLabel } from '../utils/shortcuts.js';
 	import { t } from '../utils/i18n.js';
 	import { asBufferLine, editorTopLineForTabAnchor, lineCoordinates, type BufferLine } from '../utils/lineCoordinates.js';
 	import type { ScrollSyncPosition } from '../utils/scrollSync.js';
@@ -42,7 +44,15 @@
 	let wholeWord = $state(false);
 	let found = $state<FindStatus>({ count: 0, active: -1, truncated: false });
 	let searchInput = $state<HTMLInputElement>();
-	const findLabel = $derived(!query ? '' : found.count === 0 ? t('find.noMatches', settings.language)
+	let replaceOpen = $state(false);
+	let replacement = $state('');
+	let replaceInput = $state<HTMLInputElement>();
+	// 모두 바꾸기 뒤에 바꾼 개수를 잠시 보여준다. 다시 찾거나 옮기면 지운다.
+	let replacedCount = $state<number | null>(null);
+	const platform = $derived(platformOf(settings.osType));
+	const replaceChord = $derived(shortcutLabel('find-replace', modifierFor(settings.osType)));
+	const findLabel = $derived(replacedCount !== null ? t('find.replacedCount', settings.language).replace('{{count}}', String(replacedCount))
+		: !query ? '' : found.count === 0 ? t('find.noMatches', settings.language)
 		: t('find.matchCount', settings.language).replace('{{current}}', String(found.active + 1))
 			.replace('{{total}}', found.truncated ? `${MAX_FIND_MATCHES}+` : String(found.count)));
 	let drag = $state<{ x: number; y: number; height: number } | null>(null);
@@ -82,6 +92,7 @@
 				},
 				command: runEditorAction,
 				found: status => { found = status; },
+				platform: () => platform,
 			};
 			const restored = !!instance.source && instance.source.text === value;
 			sync(instance);
@@ -233,7 +244,7 @@
 	export function undo() { runEditorAction('undo'); }
 	export function redo() { runEditorAction('redo'); }
 	export function selectAll() { runEditorAction('selectAll'); }
-	export async function triggerFind() {
+	export async function triggerFind(withReplace = false) {
 		// 한 줄 안에서 고른 글자가 있으면 그 글자를 찾는다. 브라우저와 VS Code의 Ctrl+F와 같다.
 		const selection = live?.view.state.selection;
 		if (live && selection && !selection.empty && selection.$from.sameParent(selection.$to)) {
@@ -241,25 +252,49 @@
 			if (text.trim() && !/[\r\n]/.test(text) && text.length <= 200) query = text;
 		}
 		findOpen = true;
+		if (withReplace && writable()) replaceOpen = true;
 		search();
 		await tick();
-		searchInput?.focus();
-		searchInput?.select();
+		// 바꾸기로 열었고 찾을 말이 이미 있으면 바로 바꿀 말을 쓸 수 있게 한다.
+		const target = withReplace && replaceOpen && query ? replaceInput : searchInput;
+		target?.focus();
+		target?.select();
 	}
 	function search() {
+		replacedCount = null;
 		if (live) found = live.search({ text: query, caseSensitive, wholeWord });
 	}
 	function step(back = false) {
+		replacedCount = null;
 		if (live) found = live.findNext(back);
+	}
+	function replaceOne() {
+		replacedCount = null;
+		if (live && writable()) found = live.replace(replacement);
+	}
+	function replaceEvery() {
+		if (!live || !writable()) return;
+		replacedCount = live.replaceAll(replacement);
+	}
+	async function toggleReplace() {
+		replaceOpen = !replaceOpen;
+		await tick();
+		(replaceOpen ? replaceInput : searchInput)?.focus();
 	}
 	function closeFind() {
 		findOpen = false;
+		replacedCount = null;
 		live?.endSearch();
 		live?.view.focus();
 	}
 	function findKeydown(e: KeyboardEvent) {
 		if (e.isComposing) return;
+		const inReplace = e.target === replaceInput;
 		if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+		else if (isReplaceKey(e, platform)) { e.preventDefault(); void triggerFind(true); }
+		// 바꿀 말 칸에서 Enter는 하나 바꾸기, Ctrl+Alt+Enter(macOS는 Cmd+Opt+Enter)는 모두 바꾸기. VS Code와 같다.
+		else if (inReplace && e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.altKey) { e.preventDefault(); replaceEvery(); }
+		else if (inReplace && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); replaceOne(); }
 		else if (e.key === 'Enter' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g')) { e.preventDefault(); step(e.shiftKey); }
 	}
 	export function runEditorAction(id: string, payload?: {rows?:number; cols?:number}) {
@@ -268,6 +303,7 @@
 		if (id === 'command-palette' && sourceMode) return;
 		if (id === 'command-palette') { filter = ''; palette = true; return; }
 		if (id === 'find') { void triggerFind(); return; }
+		if (id === 'replace') { void triggerFind(true); return; }
 		if (id === 'copy') { void copyToClipboard(); return; }
 		if (id === 'cut') { void cutToClipboard(); return; }
 		if (id === 'paste') { void pasteFromClipboard(); return; }
@@ -313,18 +349,34 @@
 {#if findOpen}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div class="live-find" role="search" onkeydown={findKeydown}>
+		{#if writable()}
+			<button type="button" class="live-find-expand" aria-expanded={replaceOpen}
+				title="{t('find.toggleReplace',settings.language)} ({replaceChord})" aria-label={t('find.toggleReplace',settings.language)}
+				onclick={toggleReplace}>{replaceOpen ? '⌄' : '›'}</button>
+		{:else}<span></span>{/if}
 		<input bind:this={searchInput} bind:value={query} oninput={search} spellcheck="false" autocomplete="off"
 			aria-label={t('find.placeholder',settings.language)} placeholder={t('find.placeholder',settings.language)} />
-		<span class="live-find-count" class:missed={!!query && found.count === 0} role="status">{findLabel}</span>
-		<button type="button" class="live-find-toggle" class:active={caseSensitive} aria-pressed={caseSensitive}
-			title={t('find.caseSensitive',settings.language)} aria-label={t('find.caseSensitive',settings.language)}
-			onclick={() => { caseSensitive = !caseSensitive; search(); }}>Aa</button>
-		<button type="button" class="live-find-toggle" class:active={wholeWord} aria-pressed={wholeWord}
-			title={t('find.wholeWord',settings.language)} aria-label={t('find.wholeWord',settings.language)}
-			onclick={() => { wholeWord = !wholeWord; search(); }}>ab|</button>
-		<button type="button" disabled={found.count === 0} title={t('find.previous',settings.language)} aria-label={t('find.previous',settings.language)} onclick={() => step(true)}>↑</button>
-		<button type="button" disabled={found.count === 0} title={t('find.next',settings.language)} aria-label={t('find.next',settings.language)} onclick={() => step()}>↓</button>
-		<button type="button" title={t('find.close',settings.language)} aria-label={t('find.close',settings.language)} onclick={closeFind}>×</button>
+		<div class="live-find-controls">
+			<span class="live-find-count" class:missed={!!query && found.count === 0} role="status">{findLabel}</span>
+			<button type="button" class="live-find-toggle" class:active={caseSensitive} aria-pressed={caseSensitive}
+				title={t('find.caseSensitive',settings.language)} aria-label={t('find.caseSensitive',settings.language)}
+				onclick={() => { caseSensitive = !caseSensitive; search(); }}>Aa</button>
+			<button type="button" class="live-find-toggle" class:active={wholeWord} aria-pressed={wholeWord}
+				title={t('find.wholeWord',settings.language)} aria-label={t('find.wholeWord',settings.language)}
+				onclick={() => { wholeWord = !wholeWord; search(); }}>ab|</button>
+			<button type="button" disabled={found.count === 0} title={t('find.previous',settings.language)} aria-label={t('find.previous',settings.language)} onclick={() => step(true)}>↑</button>
+			<button type="button" disabled={found.count === 0} title={t('find.next',settings.language)} aria-label={t('find.next',settings.language)} onclick={() => step()}>↓</button>
+			<button type="button" title={t('find.close',settings.language)} aria-label={t('find.close',settings.language)} onclick={closeFind}>×</button>
+		</div>
+		{#if replaceOpen && writable()}
+			<span></span>
+			<input bind:this={replaceInput} bind:value={replacement} spellcheck="false" autocomplete="off"
+				aria-label={t('find.replacePlaceholder',settings.language)} placeholder={t('find.replacePlaceholder',settings.language)} />
+			<div class="live-find-controls">
+				<button type="button" class="live-find-text" disabled={found.count === 0} onclick={replaceOne}>{t('find.replace',settings.language)}</button>
+				<button type="button" class="live-find-text" disabled={found.count === 0} onclick={replaceEvery}>{t('find.replaceAll',settings.language)}</button>
+			</div>
+		{/if}
 	</div>
 {/if}
 <div class="live-scroll" bind:this={pane} onscroll={() => { const p = scrollSyncPosition(); if (p && !following) onscrollsync(p); }}>
@@ -388,16 +440,20 @@
 	 * (--editor-inset-left/right, 버튼이 편집 창 위에 있을 때만 정해진다)을 검색창에도 똑같이 준다.
 	 */
 	/* 미리보기 검색창처럼 오른쪽에 붙인다. */
+	/* 찾기 줄과 바꾸기 줄의 입력 칸 왼쪽 끝이 맞도록 [펼침 버튼 | 입력 칸 | 버튼들] 세 칸 격자로 놓는다. */
 	.live-find {
-		justify-content: flex-end;
+		display: grid;
+		grid-template-columns: auto minmax(6em, 24em) auto;
+		justify-content: end;
 		gap: 4px;
 		padding-inline: max(12px, var(--editor-inset-left, 0px)) max(12px, var(--editor-inset-right, 0px));
 		border-bottom: 1px solid var(--color-border-muted);
 	}
+	.live-find-controls { display: flex; align-items: center; gap: 4px; }
 	.live-find input {
-		flex: 1 1 12em;
-		min-width: 6em;
-		max-width: 24em;
+		min-width: 0;
+		width: 100%;
+		box-sizing: border-box;
 		padding: 3px 6px;
 		color: var(--color-fg-default);
 		background: var(--color-canvas-default);
@@ -422,6 +478,7 @@
 	}
 	.live-find button:hover:not(:disabled) { background: var(--color-neutral-muted, rgba(128, 128, 128, 0.15)); }
 	.live-find button:disabled { opacity: 0.4; cursor: default; }
+	.live-find .live-find-text { padding: 0 8px; white-space: nowrap; }
 	.live-find .live-find-toggle.active { color: var(--color-accent-fg); background: var(--color-accent-subtle, rgba(67, 138, 243, 0.25)); border-color: var(--color-accent-fg); }
 	.live-body :global(.live-find-match) { background-color: var(--highlight-color, rgba(255, 208, 0, 0.4)); border-radius: 2px; }
 	.live-body :global(.live-find-match.active) { background-color: #ff8c00; color: #000; }

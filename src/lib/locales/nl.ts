@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} van {{total}}',
         noMatches: 'Geen resultaten',
         caseSensitive: 'Hoofdlettergevoelig',
-        wholeWord: 'Heel woord'
+        wholeWord: 'Heel woord',
+        replacePlaceholder: 'Vervangen',
+        replace: 'Vervangen',
+        replaceAll: 'Alles vervangen',
+        toggleReplace: 'Vervangen tonen/verbergen',
+        replacedCount: '{{count}} vervangen'
     },
     toast: {
         diagramCopied: 'Diagram gekopieerd als afbeelding',

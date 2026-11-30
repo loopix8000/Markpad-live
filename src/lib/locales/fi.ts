@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}}/{{total}}',
         noMatches: 'Ei tuloksia',
         caseSensitive: 'Huomioi kirjainkoko',
-        wholeWord: 'Vain kokonaiset sanat'
+        wholeWord: 'Vain kokonaiset sanat',
+        replacePlaceholder: 'Korvaa',
+        replace: 'Korvaa',
+        replaceAll: 'Korvaa kaikki',
+        toggleReplace: 'Näytä/piilota korvaus',
+        replacedCount: 'Korvattu: {{count}}'
     },
     toast: {
         diagramCopied: 'Kaavio kopioitiin kuvana',

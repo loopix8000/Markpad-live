@@ -273,7 +273,12 @@ export default {
         matchCount: '第 {{current}} / 共 {{total}}',
         noMatches: '無符合結果',
         caseSensitive: '區分大小寫',
-        wholeWord: '比對完整單字'
+        wholeWord: '比對完整單字',
+        replacePlaceholder: '取代',
+        replace: '取代',
+        replaceAll: '全部取代',
+        toggleReplace: '切換取代',
+        replacedCount: '已取代 {{count}} 處'
     },
     toast: {
         diagramCopied: '已將圖表複製為圖片',

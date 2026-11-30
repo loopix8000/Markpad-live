@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} из {{total}}',
         noMatches: 'Нет результатов',
         caseSensitive: 'Учитывать регистр',
-        wholeWord: 'Слово целиком'
+        wholeWord: 'Слово целиком',
+        replacePlaceholder: 'Заменить',
+        replace: 'Заменить',
+        replaceAll: 'Заменить все',
+        toggleReplace: 'Показать/скрыть замену',
+        replacedCount: 'Заменено: {{count}}'
     },
     toast: {
         diagramCopied: 'Диаграмма скопирована как изображение',

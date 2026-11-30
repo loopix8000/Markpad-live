@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { afterEach, test, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { commands } from '../src/lib/bindings.js';
 import { clipboardMarkdown, embedFile, writeSelection } from '../src/lib/live/clipboard.js';
 import { openLiveEditor, type LiveEditor } from '../src/lib/live/editor.js';
+import { findRanges, MAX_FIND_MATCHES, replaceAllFind } from '../src/lib/live/find.js';
+import { platformOf } from '../src/lib/utils/platform.js';
+import { chordsFor, SHORTCUTS } from '../src/lib/utils/shortcuts.js';
 import { retainLiveEditors } from '../src/lib/live/tabs.js';
 import { countCharacters } from '../src/lib/utils/wordCount.js';
 
@@ -359,6 +362,112 @@ test('find keeps its matches current while the document is edited', async () => 
 	e.load('no pets here', false, '');
 	assert.deepEqual(seen, [3, 0]);
 	assert.deepEqual(marked(e), []);
+});
+
+describe('replace', () => {
+	const query = (text: string, options: { caseSensitive?: boolean; wholeWord?: boolean } = {}) =>
+		({ text, caseSensitive: false, wholeWord: false, ...options });
+	const selected = (e: LiveEditor) => e.view.state.doc.textBetween(e.view.state.selection.from, e.view.state.selection.to);
+
+	test('replace swaps the match the selection is on and moves to the next one, past the inserted text', async () => {
+		const e = await edit('replace-step', 'cat and cat\n\ncat');
+		e.search(query('cat'));
+		// "cats" 안에도 "cat"이 있다. 방금 넣은 글자를 다시 가리키면 같은 자리를 끝없이 바꾸게 된다.
+		assert.deepEqual(e.replace('cats'), { count: 3, active: 1, truncated: false });
+		assert.equal(e.source.text, 'cats and cat\n\ncat');
+		assert.equal(e.view.state.selection.from, 10);
+		assert.equal(selected(e), 'cat');
+		e.replace('cats');
+		e.replace('cats');
+		assert.equal(e.source.text, 'cats and cats\n\ncats');
+	});
+
+	test('replace only moves to a match when the selection is not on one yet', async () => {
+		const e = await edit('replace-first-look', 'one two one');
+		e.search(query('one'));
+		e.select(5);
+		assert.equal(e.replace('1').active, 1);
+		assert.equal(e.source.text, 'one two one');
+		assert.equal(selected(e), 'one');
+		e.replace('1');
+		assert.equal(e.source.text, 'one two 1');
+	});
+
+	test('replacing keeps the formatting of the text it replaces, and an empty replacement deletes', async () => {
+		const e = await edit('replace-marks', '**굵은** 글씨와 [굵은](https://example.com) 링크');
+		e.search(query('굵은'));
+		e.replace('진한');
+		assert.equal(e.source.text, '**진한** 글씨와 [굵은](https://example.com) 링크');
+		e.replace('');
+		// 찾은 글자만 지우고 앞뒤 공백은 그대로 둔다.
+		assert.equal(e.source.text, '**진한** 글씨와  링크');
+	});
+
+	test('replace all follows the find options, reports the count and undoes in one step', async () => {
+		const e = await edit('replace-all', 'Word words WORD\n\nword');
+		e.search(query('word', { wholeWord: true }));
+		assert.equal(e.replaceAll('term'), 3);
+		assert.equal(e.source.text, 'term words term\n\nterm');
+		assert.equal(marked(e).length, 0);
+		e.action('undo');
+		assert.equal(e.source.text, 'Word words WORD\n\nword');
+		e.search(query('word', { caseSensitive: true }));
+		assert.equal(e.replaceAll('w'), 2);
+		assert.equal(e.source.text, 'Word ws WORD\n\nw');
+		assert.equal(e.replaceAll('x'), 0);
+	});
+
+	test('replace all leaves the caret beside the same text it was next to', async () => {
+		const e = await edit('replace-all-caret', 'a b a c');
+		e.search(query('a'));
+		e.select(7);
+		e.replaceAll('xyz');
+		assert.equal(e.source.text, 'xyz b xyz c');
+		assert.equal(e.view.state.doc.textBetween(e.view.state.selection.from, e.view.state.selection.from + 1), 'c');
+	});
+
+	// 찾기 표시는 MAX_FIND_MATCHES에서 멈추지만 모두 바꾸기는 문서 전체를 바꾼다. 강조를 그리면 jsdom에서
+	// 몇 초가 걸리므로 편집기를 거치지 않고 트랜잭션을 직접 만든다.
+	test('replace all is not capped at the number of matches find highlights', async () => {
+		const e = await edit('replace-many', 'a '.repeat(MAX_FIND_MATCHES + 10).trim());
+		const a = query('a');
+		assert.equal(findRanges(e.view.state.doc, a).truncated, true);
+		const result = replaceAllFind(e.view.state, a, 'b')!;
+		assert.equal(result.count, MAX_FIND_MATCHES + 10);
+		assert.equal(result.tr.doc.textContent, 'b '.repeat(MAX_FIND_MATCHES + 10).trim());
+	});
+
+	test('a read-only document is never changed by replace', async () => {
+		const e = await edit('replace-read-only', 'cat');
+		e.host = { ...e.host!, editable: () => false };
+		e.search(query('cat'));
+		e.replace('dog');
+		assert.equal(e.replaceAll('dog'), 0);
+		assert.equal(e.source.text, 'cat');
+	});
+
+	// 단축키 목록이 알리는 키가 실제로 바꾸기를 연다. macOS의 Ctrl+H는 글자 지우기라 그대로 둔다.
+	test('the replace chords the shortcut list advertises open replace on each platform, and macOS keeps Ctrl+H', async () => {
+		const e = await edit('replace-key', 'text');
+		const row = SHORTCUTS.find(entry => entry.id === 'find-replace')!;
+		const asked: string[] = [];
+		let osType = 'windows';
+		e.host = { ...e.host!, command: id => { asked.push(`${osType}:${id}`); }, platform: () => platformOf(osType) };
+		const press = (init: KeyboardEventInit) => e.view.dom.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+		for (osType of ['windows', 'linux', 'macos']) {
+			const mac = osType === 'macos';
+			for (const chord of chordsFor(row, osType)) {
+				const mods = chord.split('+');
+				const key = mods.pop()!;
+				const altKey = mods.includes('Alt');
+				// macOS에서 Opt를 누른 채 F를 치면 key는 'ƒ'가 된다. 물리 키(code)로 읽어야 한다.
+				press({ key: mac && altKey ? 'ƒ' : key.toLowerCase(), code: `Key${key}`, altKey,
+					ctrlKey: !mac && mods.includes('Mod'), metaKey: mac && mods.includes('Mod'), shiftKey: mods.includes('Shift') });
+			}
+		}
+		press({ key: 'h', code: 'KeyH', ctrlKey: true });
+		assert.deepEqual(asked, ['windows:replace', 'linux:replace', 'macos:replace']);
+	});
 });
 
 // 상태 표시줄의 글자 수는 화면에 읽히는 글자를 센다. 원문 편집 창에서도 같은 수가 나와야 한다.

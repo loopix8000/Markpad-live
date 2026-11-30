@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} av {{total}}',
         noMatches: 'Inga resultat',
         caseSensitive: 'Matcha skiftläge',
-        wholeWord: 'Matcha hela ord'
+        wholeWord: 'Matcha hela ord',
+        replacePlaceholder: 'Ersätt',
+        replace: 'Ersätt',
+        replaceAll: 'Ersätt alla',
+        toggleReplace: 'Visa/dölj ersätt',
+        replacedCount: '{{count}} ersatta'
     },
     toast: {
         diagramCopied: 'Diagrammet kopierades som bild',

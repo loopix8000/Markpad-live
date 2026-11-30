@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} από {{total}}',
         noMatches: 'Κανένα αποτέλεσμα',
         caseSensitive: 'Διάκριση πεζών-κεφαλαίων',
-        wholeWord: 'Ολόκληρη λέξη'
+        wholeWord: 'Ολόκληρη λέξη',
+        replacePlaceholder: 'Αντικατάσταση',
+        replace: 'Αντικατάσταση',
+        replaceAll: 'Αντικατάσταση όλων',
+        toggleReplace: 'Εμφάνιση/απόκρυψη αντικατάστασης',
+        replacedCount: 'Αντικαταστάθηκαν: {{count}}'
     },
     toast: {
         diagramCopied: 'Το διάγραμμα αντιγράφηκε ως εικόνα',

@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} z {{total}}',
         noMatches: 'Žiadne výsledky',
         caseSensitive: 'Rozlišovať veľkosť písmen',
-        wholeWord: 'Celé slová'
+        wholeWord: 'Celé slová',
+        replacePlaceholder: 'Nahradiť',
+        replace: 'Nahradiť',
+        replaceAll: 'Nahradiť všetko',
+        toggleReplace: 'Zobraziť/skryť nahradenie',
+        replacedCount: 'Nahradené: {{count}}'
     },
     toast: {
         diagramCopied: 'Diagram bol skopírovaný ako obrázok',

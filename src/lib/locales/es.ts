@@ -273,7 +273,12 @@ export default {
         matchCount: '{{current}} de {{total}}',
         noMatches: 'Sin resultados',
         caseSensitive: 'Distinguir mayúsculas',
-        wholeWord: 'Palabra completa'
+        wholeWord: 'Palabra completa',
+        replacePlaceholder: 'Reemplazar',
+        replace: 'Reemplazar',
+        replaceAll: 'Reemplazar todo',
+        toggleReplace: 'Mostrar/ocultar reemplazo',
+        replacedCount: '{{count}} reemplazados'
     },
     toast: {
         diagramCopied: 'Diagrama copiado como imagen',

@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 import { buildMenuModel, type MenuNode, type MenuState } from '../src/lib/utils/appMenu.js';
 import { getSupportedLanguages, type LanguageCode, t, type Translation } from '../src/lib/utils/i18n.js';
-import { formatChord, modifierFor, SHORTCUT_GROUPS, type ShortcutEntry, shortcutLabel, SHORTCUTS, shortcutSections } from '../src/lib/utils/shortcuts.js';
+import { chordsFor, formatChord, modifierFor, SHORTCUT_GROUPS, type ShortcutEntry, shortcutLabel, SHORTCUTS, shortcutSections } from '../src/lib/utils/shortcuts.js';
 import type { ViewMode } from '../src/lib/utils/titlebarToolbar.js';
 import type { ViewerCommand } from '../src/lib/utils/viewerKeymap.js';
 import { tabListMenuItems, tabMenuItems } from '../src/lib/utils/tabContextMenu.js';
@@ -74,7 +74,7 @@ describe('shortcut registry', () => {
 		for (const platform of PLATFORMS) {
 			const owners = new Map<string, string[]>();
 			for (const entry of SHORTCUTS) {
-				for (const chord of entry.chords) {
+				for (const chord of chordsFor(entry, platform.osType)) {
 					const key = toMonacoLabel(chord, platform.mac);
 					owners.set(key, [...(owners.get(key) ?? []), entry.id]);
 				}
