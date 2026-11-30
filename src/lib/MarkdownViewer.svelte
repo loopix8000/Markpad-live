@@ -113,7 +113,7 @@ import { tabManager, type Tab } from './stores/tabs.svelte.js';
 import { createTabMovers, createTransferOptions } from './sessions/windowTransfer.js';
 import { createPaneSlider, planPaneSlide, type PanesShown } from './utils/paneSlide.js';
 import { viewerCommandTable } from './utils/viewerCommands.js';
-import { dismissesToc, tocAutoCollapses } from './utils/tocOverlay.js';
+import { dismissesToc, nearTocEdge, tocAutoCollapses } from './utils/tocOverlay.js';
 import { exportContextFrom, previewAppearanceFrom, previewLayout } from './utils/previewLayout.js';
 import { splitRatioAfterDrag, splitRatioAfterKey } from './utils/splitPanes.js';
 import { dispatchViewerKey, type KeyContext, type ViewerCommand } from './utils/viewerKeymap.js';
@@ -357,6 +357,12 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	let isTocResizing = $state(false);
 	let tocWrapperEl = $state<HTMLElement | null>(null);
 	let tocToggleEl = $state<HTMLElement | null>(null);
+	// 포인터가 목차 쪽 가장자리에 있을 때만 접힌 목차 버튼을 보인다.
+	let tocEdgeHovered = $state(false);
+	function trackTocEdge(e: PointerEvent) {
+		const near = !!layoutContainerEl && nearTocEdge(e.clientX, layoutContainerEl.getBoundingClientRect(), settings.tocSide);
+		if (near !== tocEdgeHovered) tocEdgeHovered = near;
+	}
 
 	/*
 	 * How tall the editor toolbar currently is, measured rather than assumed.
@@ -2918,6 +2924,9 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 					class:toc-on-left={isMarkdown && settings.tocSide === 'left'}
 					class:toc-on-right={isMarkdown && settings.tocSide === 'right'}
 					class:toc-resizing={isTocResizing}
+					onpointermove={trackTocEdge}
+					onpointerleave={() => { tocEdgeHovered = false; }}
+					role="presentation"
 					style="--toc-width: {settings.tocWidth}px; --pane-top-chrome: {paneTopChrome}px;">
 					<!-- Editor Pane -->
 					<div bind:this={editorPaneEl} class="pane editor-pane" onfocusin={() => sourceFocused = false}
@@ -3171,6 +3180,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 							bind:this={tocToggleEl}
 							class="toc-toggle-floating {settings.showToc ? 'expanded' : ''}"
 							class:on-right={settings.tocSide === 'right'}
+							class:revealed={tocEdgeHovered}
 								onclick={() => { settings.showToc = !settings.showToc; }}
 							aria-label={settings.showToc ? t('tooltip.hideTableOfContents', settings.language) : t('tooltip.showTableOfContents', settings.language)}
 							onmouseenter={(e) => {
@@ -4110,7 +4120,24 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		right: 24px;
 	}
 
-	.layout-container:hover .toc-toggle-floating,
+	/*
+	 * 접힌 버튼은 포인터가 목차 쪽 가장자리 띠(`nearTocEdge`)에 들어왔을 때만 나타난다. 숨은 동안에는 클릭을
+	 * 받지 않아 아래 본문을 가리지 않는다. 키보드로 왔을 때(:focus-visible)와 펼친 목차의 닫기 버튼일 때는
+	 * 늘 보인다. 호버가 없는 터치 화면에서는 예전처럼 늘 보인다.
+	 */
+	@media (hover: hover) {
+		.toc-toggle-floating:not(.expanded):not(.revealed):not(:focus-visible) {
+			opacity: 0;
+			pointer-events: none;
+			transform: translateX(-6px);
+		}
+		.toc-toggle-floating.on-right:not(.expanded):not(.revealed):not(:focus-visible) {
+			transform: translateX(6px);
+		}
+	}
+
+	.toc-toggle-floating.revealed,
+	.toc-toggle-floating.expanded,
 	.toc-toggle-floating:hover {
 		background-color: color-mix(in srgb, var(--color-canvas-default) 90%, transparent);
 		color: var(--color-fg-default);

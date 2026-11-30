@@ -85,6 +85,26 @@ export function tocAutoCollapses(isOverhanging: () => boolean, isPinned: boolean
 	return !isPinned && isOverhanging();
 }
 
+/** 접힌 목차 버튼이 나타나는 가장자리 띠의 폭(px). 버튼(가장자리에서 8px + 28px)과 그 둘레를 덮는다. */
+export const TOC_EDGE_BAND = 48;
+
+/**
+ * 포인터가 목차 쪽 가장자리 띠 안에 있는지. 접힌 목차 버튼은 이때만 나타난다.
+ *
+ * 띠는 목차가 펼쳐지는 쪽에 있다. 왼쪽 목차는 왼쪽 끝, 오른쪽 목차는 오른쪽 끝이다. `box`는 버튼이 떠 있는
+ * 레이아웃 영역의 화면 좌표다. 영역 밖의 포인터는 어느 쪽 띠에도 들지 않는다.
+ */
+export function nearTocEdge(
+	clientX: number,
+	box: { readonly left: number; readonly right: number },
+	side: TocSide,
+	band = TOC_EDGE_BAND,
+): boolean {
+	return side === 'left'
+		? clientX >= box.left && clientX < box.left + band
+		: clientX <= box.right && clientX > box.right - band;
+}
+
 /**
  * Does this pointerdown dismiss the floating outline? The toggle button owns
  * its own click; closing here as well would open and shut the panel in one

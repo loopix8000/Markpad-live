@@ -9,7 +9,7 @@ import { runeProps } from './runeProps.svelte.js';
 import { observeFoldLayout, type FoldLayoutObservation } from '../src/lib/utils/foldLayout.js';
 import { splitRatioAfterMove } from '../src/lib/utils/splitPanes.js';
 import { previewLayout } from '../src/lib/utils/previewLayout.js';
-import { dismissesToc, tocAutoCollapses } from '../src/lib/utils/tocOverlay.js';
+import { dismissesToc, nearTocEdge, TOC_EDGE_BAND, tocAutoCollapses } from '../src/lib/utils/tocOverlay.js';
 import { followFoldLayout, previewPaneShown } from '../src/lib/utils/foldLayoutEffect.svelte.js';
 import { runeEffect } from './runeEffect.svelte.js';
 import { patchHost } from '../src/lib/utils/previewPatch.js';
@@ -1286,6 +1286,21 @@ describe('outline overlay placement', () => {
 		assert.equal(dismissesToc(handle, panel, toggle), false);
 		assert.equal(dismissesToc(text, panel, toggle), true);
 		assert.equal(dismissesToc(null, panel, toggle), false);
+	});
+
+	// 접힌 목차 버튼은 늘 떠 있으면 본문 가장자리를 가려서, 포인터가 목차 쪽 끝에 올 때만 나타난다.
+	test('the collapsed outline button shows only while the pointer is at the outline side edge', () => {
+		const box = { left: 100, right: 900 };
+		assert.equal(nearTocEdge(100, box, 'left'), true);
+		assert.equal(nearTocEdge(100 + TOC_EDGE_BAND - 1, box, 'left'), true);
+		assert.equal(nearTocEdge(100 + TOC_EDGE_BAND, box, 'left'), false);
+		assert.equal(nearTocEdge(99, box, 'left'), false);
+		// 오른쪽 목차는 오른쪽 끝에서만 나타나고, 왼쪽 끝은 아무 일도 하지 않는다.
+		assert.equal(nearTocEdge(900, box, 'right'), true);
+		assert.equal(nearTocEdge(900 - TOC_EDGE_BAND + 1, box, 'right'), true);
+		assert.equal(nearTocEdge(900 - TOC_EDGE_BAND, box, 'right'), false);
+		assert.equal(nearTocEdge(901, box, 'right'), false);
+		assert.equal(nearTocEdge(110, box, 'right'), false);
 	});
 });
 
