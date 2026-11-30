@@ -4027,14 +4027,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		transition: box-shadow 0.3s ease, border-color 0.3s ease;
 	}
 
-	.layout-container.editing.has-pinned-toc.toc-on-left .editor-pane {
-		padding-left: 40px;
-	}
-	
-	.layout-container.editing.has-pinned-toc.toc-on-right .editor-pane {
-		padding-right: 40px;
-	}
-
 	/* 접힌 목차 버튼(8px + 28px)과 편집할 본문 사이에 클릭할 여백을 둔다. */
 	.toc-on-left .editor-pane.has-toc-toggle { --editor-inset-left: 44px; }
 	.toc-on-right .editor-pane.has-toc-toggle { --editor-inset-right: 44px; }
