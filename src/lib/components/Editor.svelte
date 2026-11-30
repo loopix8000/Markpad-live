@@ -14,6 +14,7 @@
 	import { asBufferLine, editorTopLineForTabAnchor, lineCoordinates, type BufferLine } from '../utils/lineCoordinates.js';
 	import type { ScrollSyncPosition } from '../utils/scrollSync.js';
 	import { countCharacters, countWords, type CharacterCount } from '../utils/wordCount.js';
+	import { fly } from 'svelte/transition';
 	import Modal from './Modal.svelte';
 	import '@milkdown/kit/prose/view/style/prosemirror.css';
 	import '@milkdown/kit/prose/tables/style/tables.css';
@@ -347,36 +348,54 @@
 </script>
 
 {#if findOpen}
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<div class="live-find" role="search" onkeydown={findKeydown}>
-		{#if writable()}
-			<button type="button" class="live-find-expand" aria-expanded={replaceOpen}
-				title="{t('find.toggleReplace',settings.language)} ({replaceChord})" aria-label={t('find.toggleReplace',settings.language)}
-				onclick={toggleReplace}>{replaceOpen ? '⌄' : '›'}</button>
-		{:else}<span></span>{/if}
-		<input bind:this={searchInput} bind:value={query} oninput={search} spellcheck="false" autocomplete="off"
-			aria-label={t('find.placeholder',settings.language)} placeholder={t('find.placeholder',settings.language)} />
-		<div class="live-find-controls">
-			<span class="live-find-count" class:missed={!!query && found.count === 0} role="status">{findLabel}</span>
-			<button type="button" class="live-find-toggle" class:active={caseSensitive} aria-pressed={caseSensitive}
-				title={t('find.caseSensitive',settings.language)} aria-label={t('find.caseSensitive',settings.language)}
-				onclick={() => { caseSensitive = !caseSensitive; search(); }}>Aa</button>
-			<button type="button" class="live-find-toggle" class:active={wholeWord} aria-pressed={wholeWord}
-				title={t('find.wholeWord',settings.language)} aria-label={t('find.wholeWord',settings.language)}
-				onclick={() => { wholeWord = !wholeWord; search(); }}>ab|</button>
-			<button type="button" disabled={found.count === 0} title={t('find.previous',settings.language)} aria-label={t('find.previous',settings.language)} onclick={() => step(true)}>↑</button>
-			<button type="button" disabled={found.count === 0} title={t('find.next',settings.language)} aria-label={t('find.next',settings.language)} onclick={() => step()}>↓</button>
-			<button type="button" title={t('find.close',settings.language)} aria-label={t('find.close',settings.language)} onclick={closeFind}>×</button>
-		</div>
-		{#if replaceOpen && writable()}
-			<span></span>
-			<input bind:this={replaceInput} bind:value={replacement} spellcheck="false" autocomplete="off"
-				aria-label={t('find.replacePlaceholder',settings.language)} placeholder={t('find.replacePlaceholder',settings.language)} />
-			<div class="live-find-controls">
-				<button type="button" class="live-find-text" disabled={found.count === 0} onclick={replaceOne}>{t('find.replace',settings.language)}</button>
-				<button type="button" class="live-find-text" disabled={found.count === 0} onclick={replaceEvery}>{t('find.replaceAll',settings.language)}</button>
+	<!-- 본문 위에 떠 있는 찾기 창. 높이가 0인 기준점에 붙여 본문을 밀어내지 않는다. -->
+	<div class="live-find-anchor">
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<div class="live-find" role="search" onkeydown={findKeydown} transition:fly={{ y: -6, duration: 120 }}>
+			{#if writable()}
+				<button type="button" class="live-find-expand" class:open={replaceOpen} aria-expanded={replaceOpen}
+					title="{t('find.toggleReplace',settings.language)} ({replaceChord})" aria-label={t('find.toggleReplace',settings.language)}
+					onclick={toggleReplace}>
+					<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18" /></svg>
+				</button>
+			{/if}
+			<div class="live-find-rows">
+				<div class="live-find-row">
+					<div class="live-find-field">
+						<svg class="live-find-icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><line x1="20" y1="20" x2="15.8" y2="15.8" /></svg>
+						<input bind:this={searchInput} bind:value={query} oninput={search} spellcheck="false" autocomplete="off"
+							aria-label={t('find.placeholder',settings.language)} placeholder={t('find.placeholder',settings.language)} />
+						<button type="button" class="live-find-option" class:active={caseSensitive} aria-pressed={caseSensitive}
+							title={t('find.caseSensitive',settings.language)} aria-label={t('find.caseSensitive',settings.language)}
+							onclick={() => { caseSensitive = !caseSensitive; search(); }}>Aa</button>
+						<button type="button" class="live-find-option whole-word" class:active={wholeWord} aria-pressed={wholeWord}
+							title={t('find.wholeWord',settings.language)} aria-label={t('find.wholeWord',settings.language)}
+							onclick={() => { wholeWord = !wholeWord; search(); }}>ab</button>
+					</div>
+					<span class="live-find-count" class:missed={!!query && found.count === 0 && replacedCount === null} role="status">{findLabel}</span>
+					<button type="button" class="live-find-icon-button" disabled={found.count === 0} title={t('find.previous',settings.language)} aria-label={t('find.previous',settings.language)} onclick={() => step(true)}>
+						<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 15 12 9 18 15" /></svg>
+					</button>
+					<button type="button" class="live-find-icon-button" disabled={found.count === 0} title={t('find.next',settings.language)} aria-label={t('find.next',settings.language)} onclick={() => step()}>
+						<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
+					</button>
+					<button type="button" class="live-find-icon-button" title={t('find.close',settings.language)} aria-label={t('find.close',settings.language)} onclick={closeFind}>
+						<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><line x1="17" y1="7" x2="7" y2="17" /><line x1="7" y1="7" x2="17" y2="17" /></svg>
+					</button>
+				</div>
+				{#if replaceOpen && writable()}
+					<div class="live-find-row">
+						<div class="live-find-field">
+							<svg class="live-find-icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><polyline points="14 10 19 15 14 20" /><path d="M5 4v7a4 4 0 0 0 4 4h10" /></svg>
+							<input bind:this={replaceInput} bind:value={replacement} spellcheck="false" autocomplete="off"
+								aria-label={t('find.replacePlaceholder',settings.language)} placeholder={t('find.replacePlaceholder',settings.language)} />
+						</div>
+						<button type="button" class="live-find-action" disabled={found.count === 0} onclick={replaceOne}>{t('find.replace',settings.language)}</button>
+						<button type="button" class="live-find-action" disabled={found.count === 0} onclick={replaceEvery}>{t('find.replaceAll',settings.language)}</button>
+					</div>
+				{/if}
 			</div>
-		{/if}
+		</div>
 	</div>
 {/if}
 <div class="live-scroll" bind:this={pane} onscroll={() => { const p = scrollSyncPosition(); if (p && !following) onscrollsync(p); }}>
@@ -434,52 +453,93 @@
 	.source-body :global(.ProseMirror) { min-height: max(65vh, 6em); }
 	.source-body.nowrap :global(pre.source-block) { white-space: pre; }
 	.live-body :global(.selectedCell) { background: var(--color-accent-subtle); }
-	.live-status, .live-find { display: flex; flex: none; align-items: center; gap: 1em; padding: 4px 12px; color: var(--color-fg-muted); background: var(--color-canvas-subtle); font-size: 12px; }
+	.live-status { display: flex; flex: none; align-items: center; gap: 1em; padding: 4px 12px; color: var(--color-fg-muted); background: var(--color-canvas-subtle); font-size: 12px; }
 	/*
-	 * 접힌 목차 버튼은 편집 창 위 모서리에 떠 있어서 검색창과 겹친다. 본문이 그 버튼을 피하는 여백
-	 * (--editor-inset-left/right, 버튼이 편집 창 위에 있을 때만 정해진다)을 검색창에도 똑같이 준다.
+	 * 찾기 창은 본문 오른쪽 위에 떠 있다. 높이 0인 기준점을 본문 앞에 두어 편집기 도구 막대 바로 아래에 붙인다.
+	 * 접힌 목차 버튼도 편집 창 위 모서리에 떠 있으므로, 본문이 그 버튼을 피하는 여백
+	 * (--editor-inset-left/right, 버튼이 편집 창 위에 있을 때만 정해진다)만큼 찾기 창도 비켜선다.
 	 */
-	/* 미리보기 검색창처럼 오른쪽에 붙인다. */
-	/* 찾기 줄과 바꾸기 줄의 입력 칸 왼쪽 끝이 맞도록 [펼침 버튼 | 입력 칸 | 버튼들] 세 칸 격자로 놓는다. */
+	.live-find-anchor { position: relative; flex: none; height: 0; z-index: 20; }
 	.live-find {
-		display: grid;
-		grid-template-columns: auto minmax(6em, 24em) auto;
-		justify-content: end;
-		gap: 4px;
-		padding-inline: max(12px, var(--editor-inset-left, 0px)) max(12px, var(--editor-inset-right, 0px));
-		border-bottom: 1px solid var(--color-border-muted);
-	}
-	.live-find-controls { display: flex; align-items: center; gap: 4px; }
-	.live-find input {
-		min-width: 0;
-		width: 100%;
+		--find-control: 26px;
+		position: absolute;
+		top: 8px;
+		right: calc(max(16px, var(--editor-inset-right, 0px) + 8px));
+		max-width: calc(100% - 32px - var(--editor-inset-left, 0px));
 		box-sizing: border-box;
-		padding: 3px 6px;
+		display: flex;
+		gap: 4px;
+		padding: 6px;
 		color: var(--color-fg-default);
+		background: var(--color-canvas-overlay, var(--color-canvas-default));
+		border: 1px solid var(--color-border-default, var(--color-border-muted));
+		border-radius: 8px;
+		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
+		font-size: 12px;
+	}
+	.live-find svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+	.live-find-rows { display: grid; gap: 4px; min-width: 0; }
+	.live-find-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+	.live-find button {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		height: var(--find-control);
+		padding: 0;
+		color: var(--color-fg-muted);
+		background: transparent;
+		border: 1px solid transparent;
+		border-radius: 5px;
+		font: inherit;
+		cursor: pointer;
+		transition: background-color 0.1s, color 0.1s;
+	}
+	.live-find button:hover:not(:disabled) { color: var(--color-fg-default); background: var(--color-neutral-muted, rgba(128, 128, 128, 0.15)); }
+	.live-find button:focus-visible { outline: 2px solid var(--color-accent-fg); outline-offset: -1px; }
+	.live-find button:disabled { opacity: 0.35; cursor: default; }
+	/* 바꾸기 줄을 펼치는 버튼은 두 줄 높이를 다 차지하고, 펼치면 화살표가 아래를 향한다. */
+	.live-find .live-find-expand { align-self: stretch; width: 18px; height: auto; }
+	.live-find-expand svg { transition: transform 0.15s; }
+	.live-find-expand.open svg { transform: rotate(90deg); }
+	.live-find-field {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		width: 15em;
+		min-width: 6em;
+		flex: 0 1 auto;
+		box-sizing: border-box;
+		height: var(--find-control);
+		padding: 0 2px 0 7px;
+		margin-right: 4px;
 		background: var(--color-canvas-default);
 		border: 1px solid var(--color-border-muted);
-		border-radius: 4px;
+		border-radius: 5px;
+		transition: border-color 0.1s, box-shadow 0.1s;
+	}
+	.live-find-field:focus-within { border-color: var(--color-accent-fg); box-shadow: 0 0 0 2px var(--color-accent-subtle, rgba(67, 138, 243, 0.25)); }
+	.live-find-icon { color: var(--color-fg-muted); margin-right: 3px; }
+	.live-find-field input {
+		flex: 1;
+		min-width: 0;
+		padding: 0;
+		color: inherit;
+		background: transparent;
+		border: 0;
 		font: inherit;
 		outline: none;
 	}
-	.live-find input:focus { border-color: var(--color-accent-fg); }
-	.live-find-count { min-width: 5em; margin-inline: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.live-find-field input::placeholder { color: var(--color-fg-muted); opacity: 0.8; }
+	/* 입력 칸 안의 옵션 단추는 한 단계 작게 둔다. */
+	.live-find .live-find-option { width: 22px; height: 20px; font-size: 11px; font-weight: 600; letter-spacing: -0.02em; }
+	.live-find .live-find-option.whole-word { text-decoration: underline; text-underline-offset: 2px; }
+	.live-find .live-find-option.active { color: var(--color-accent-fg); background: var(--color-accent-subtle, rgba(67, 138, 243, 0.2)); border-color: var(--color-accent-fg); }
+	.live-find-count { min-width: 5.5em; padding: 0 6px; color: var(--color-fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 	.live-find-count.missed { color: var(--color-danger-fg, #d73a49); }
-	.live-find button {
-		min-width: 24px;
-		height: 24px;
-		padding: 0 4px;
-		color: inherit;
-		background: transparent;
-		border: 1px solid transparent;
-		border-radius: 4px;
-		font: inherit;
-		cursor: pointer;
-	}
-	.live-find button:hover:not(:disabled) { background: var(--color-neutral-muted, rgba(128, 128, 128, 0.15)); }
-	.live-find button:disabled { opacity: 0.4; cursor: default; }
-	.live-find .live-find-text { padding: 0 8px; white-space: nowrap; }
-	.live-find .live-find-toggle.active { color: var(--color-accent-fg); background: var(--color-accent-subtle, rgba(67, 138, 243, 0.25)); border-color: var(--color-accent-fg); }
+	.live-find .live-find-icon-button { width: var(--find-control); }
+	.live-find .live-find-action { padding: 0 10px; color: var(--color-fg-default); border-color: var(--color-border-muted); white-space: nowrap; }
+	.live-find .live-find-action + .live-find-action { margin-left: 4px; }
 	.live-body :global(.live-find-match) { background-color: var(--highlight-color, rgba(255, 208, 0, 0.4)); border-radius: 2px; }
 	.live-body :global(.live-find-match.active) { background-color: #ff8c00; color: #000; }
 	.palette-list { display: grid; max-height: 40vh; overflow: auto; }
