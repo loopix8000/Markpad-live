@@ -115,6 +115,84 @@
   WriteRegStr SHCTX "Software\Classes\${MARKPAD_PROGID}\DefaultIcon" "" "${MARKPAD_FILE_ICON}"
 !macroend
 
+; 업데이트로 앱 아이콘이 바뀌었을 때 Explorer가 새 아이콘을 다시 그리게 한다.
+;
+; Explorer는 꺼낸 아이콘을 자체 캐시(iconcache_*.db)에 파일과 아이콘 번호로 저장한다. 업데이트는 같은
+; 경로에 새 Markpad.exe를, 같은 번호에 새 아이콘을 넣으므로 캐시가 바뀐 걸 모르고, 바로 가기(특히
+; 작업 표시줄 고정)는 캐시를 다시 만들 때까지 옛 그림을 보여준다. 게다가 업데이트 모드(업데이터가 넘기는
+; `/UPDATE`)에서 템플릿은 CreateOrUpdateStartMenuShortcut / ...DesktopShortcut을 건너뛰므로, 다시
+; 읽게 만들 바로 가기 쓰기도 일어나지 않는다.
+;
+; 아래 SHCNE_ASSOCCHANGED는 파일 연결에 관한 알림이라 이것만으로는 부족하다. 그래서 이 설치를 가리키는
+; 바로 가기마다, 그리고 실행 파일 자체에 SHCNE_UPDATEITEM(0x2000) / SHCNF_PATHW(0x5)를 보내 셸이 그
+; 항목의 아이콘을 버리고 다시 꺼내게 한다. 바로 가기는 알리기만 하고 만들지 않는다. 사용자가 지운 바로
+; 가기는 지운 채로 남는다.
+;
+; 작업 표시줄 고정은 설치 방식과 상관없이 사용자의 로밍 AppData 아래에 있다. SetShellVarContext all이면
+; $APPDATA가 ProgramData를 가리키므로 폴더는 환경 변수에서 읽는다. 고정 항목은 이름이 바뀔 수 있어서
+; 폴더의 .lnk를 이름이 아니라 대상으로 확인한다.
+;
+; IsShortcutTarget(템플릿의 utils.nsh)은 $0-$3을 쓰고, $4-$6은 반복문이 쓴다.
+!define MARKPAD_TASKBAR_PINS "Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+
+!macro MARKPAD_REPORT_SHORTCUT_ICON SHORTCUT
+  ${If} ${FileExists} "${SHORTCUT}"
+    !insertmacro IsShortcutTarget "${SHORTCUT}" "$INSTDIR\${MAINBINARYNAME}.exe"
+    Pop $0
+    ${If} $0 = 1
+      System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x5, w "${SHORTCUT}", p 0)'
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro MARKPAD_REFRESH_APP_ICON
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x5, w "$INSTDIR\${MAINBINARYNAME}.exe", p 0)'
+
+  !if "${STARTMENUFOLDER}" != ""
+    !insertmacro MARKPAD_REPORT_SHORTCUT_ICON "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
+  !endif
+  !insertmacro MARKPAD_REPORT_SHORTCUT_ICON "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  !insertmacro MARKPAD_REPORT_SHORTCUT_ICON "$DESKTOP\${PRODUCTNAME}.lnk"
+
+  ReadEnvStr $4 APPDATA
+  ${If} $4 != ""
+    FindFirst $5 $6 "$4\${MARKPAD_TASKBAR_PINS}\*.lnk"
+    ${DoWhile} $6 != ""
+      !insertmacro MARKPAD_REPORT_SHORTCUT_ICON "$4\${MARKPAD_TASKBAR_PINS}\$6"
+      FindNext $5 $6
+    ${Loop}
+    FindClose $5
+  ${EndIf}
+
+  ; 위 알림은 셸이 문서로 정한 방법이지만 Windows 10·11에서는 작업 표시줄 고정 단추까지 닿지 않을 때가
+  ; 있다. `ie4uinit.exe -show`는 Explorer를 다시 시작하지 않고 사용자의 아이콘 캐시를 새로 고치는 기본
+  ; 도구다. System32에 64비트 파일로만 있고 32비트 설치 프로그램에는 System32가 SysWOW64로 보이므로
+  ; Sysnative를 먼저 본다. 없으면(옛 Windows) 아무것도 하지 않고, 종료 코드도 따지지 않는다.
+  ${If} ${FileExists} "$WINDIR\Sysnative\ie4uinit.exe"
+    nsExec::Exec '"$WINDIR\Sysnative\ie4uinit.exe" -show'
+    Pop $0
+  ${ElseIf} ${FileExists} "$SYSDIR\ie4uinit.exe"
+    nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
+    Pop $0
+  ${EndIf}
+
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro MARKPAD_REGISTER_OPEN_WITH
   !insertmacro MARKPAD_REGISTER_FILE_ICON
@@ -126,6 +204,9 @@
   ; null items is the documented way to tell it to re-read them. It covers the
   ; keys above too.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
+  ; 템플릿이 바로 가기를 만들거나 옮긴 뒤에 실행되므로 그 바로 가기도 함께 알린다.
+  !insertmacro MARKPAD_REFRESH_APP_ICON
 
   ; Section Install has already written the good value into SHCTX by the time
   ; this hook runs, so neither pass can match the entry that was just written.

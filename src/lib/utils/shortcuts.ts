@@ -77,10 +77,9 @@ export type ShortcutEntry = {
 	 */
 	readonly chords: readonly string[];
 	/**
-	 * The chords on macOS, where they are not `chords`. Replace is the one user:
-	 * `Cmd+H` is Hide in every Mac app, so macOS gets `Cmd+Opt+F` as VS Code does,
-	 * while Windows and Linux keep the `Ctrl+H` every editor there uses. Read
-	 * through `chordsFor`, never directly.
+	 * macOS에서 `chords` 대신 쓰는 단축키. 지금은 바꾸기만 쓴다. `Cmd+H`는 모든 Mac 앱에서 숨기기라
+	 * macOS는 VS Code처럼 `Cmd+Opt+F`를 쓰고, Windows와 Linux는 그쪽 편집기들이 쓰는 `Ctrl+H`를
+	 * 그대로 쓴다. 직접 읽지 말고 `chordsFor`로 읽는다.
 	 */
 	readonly macosChords?: readonly string[];
 	readonly group: ShortcutGroup;
@@ -421,7 +420,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 	{
 		id: 'find-replace',
 		labelKey: 'find.replace',
-		// Opens the editor's find bar with the replace row; the preview has nothing to replace.
+		// 편집기 찾기 창을 바꾸기 줄과 함께 연다. 미리보기에는 바꿀 것이 없다.
 		hintKey: 'settings.toolbarEditOrSplit',
 		chords: ['Mod+H'],
 		macosChords: ['Mod+Alt+F'],
@@ -598,7 +597,7 @@ export function formatChord(chord: string, modifier: 'Cmd' | 'Ctrl'): string {
 	return chord.replace(/\b(?:Mod|Alt)\b/g, (token) => words[token]);
 }
 
-/** The chords `entry` advertises on `platform` (a `settings.osType`, `'unknown'` included). */
+/** `platform`(`settings.osType` 값, `'unknown'` 포함)에서 `entry`가 알리는 단축키. */
 export function chordsFor(entry: ShortcutEntry, platform: string): readonly string[] {
 	return (platform === 'macos' && entry.macosChords) || entry.chords;
 }
@@ -612,7 +611,7 @@ const byId = new Map(SHORTCUTS.map((entry) => [entry.id, entry]));
  */
 export function shortcutLabel(id: string, modifier: 'Cmd' | 'Ctrl'): string | undefined {
 	const entry = byId.get(id);
-	// `Cmd` is macOS: `modifierFor` is the only thing that produces it.
+	// `Cmd`는 macOS다. `Cmd`를 만드는 곳은 `modifierFor`뿐이다.
 	return entry ? formatChord(chordsFor(entry, modifier === 'Cmd' ? 'macos' : 'windows')[0], modifier) : undefined;
 }
 
