@@ -2,6 +2,14 @@
 
 Each release's notes are taken from its section here. Add a section for the new version before running the Build and Release workflow.
 
+## 0.1.5
+
+- A new app icon: a warm paper tile with a few lines of text.
+- Find and replace in the editor. Press **Ctrl+H** (**Cmd+Opt+F** on macOS) or open the replace row from the find panel, then replace one match at a time or all of them at once. Each replacement can be undone on its own.
+- The editor's find bar is now a floating panel over the top right of the document, so it no longer pushes the text down.
+- On Windows, the taskbar, Start menu and desktop show the new icon straight after an update instead of the old one.
+- The outline button stays out of the way until you move the pointer to the edge of the window on the outline's side.
+
 ## 0.1.4
 
 - The editor status bar shows the character count, with and without spaces. Markdown syntax and front matter are not counted. Turn it off in **Settings › Editor › Character Count**.
