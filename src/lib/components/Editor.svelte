@@ -11,7 +11,7 @@
 	import { t } from '../utils/i18n.js';
 	import { asBufferLine, editorTopLineForTabAnchor, lineCoordinates, type BufferLine } from '../utils/lineCoordinates.js';
 	import type { ScrollSyncPosition } from '../utils/scrollSync.js';
-	import { countWords } from '../utils/wordCount.js';
+	import { countCharacters, countWords, type CharacterCount } from '../utils/wordCount.js';
 	import Modal from './Modal.svelte';
 	import '@milkdown/kit/prose/view/style/prosemirror.css';
 	import '@milkdown/kit/prose/tables/style/tables.css';
@@ -28,6 +28,7 @@
 	let live = $state.raw<LiveEditor>();
 	let cursor = $state({ line: 1, column: 1 });
 	let words = $state(0);
+	let characters = $state<CharacterCount>({ total: 0, withoutSpaces: 0 });
 	let failed = $state(false);
 	let dialog = $state<'link' | 'image' | null>(null);
 	let address = $state('');
@@ -123,8 +124,21 @@
 	});
 	$effect(() => {
 		const source = value;
-		if (!settings.statusBar || !settings.wordCount) return;
-		const timer = setTimeout(() => { words = countWords(source); }, 250);
+		const instance = live;
+		const countingWords = settings.wordCount;
+		const countingCharacters = settings.characterCount;
+		if (!settings.statusBar || (!countingWords && !countingCharacters)) return;
+		const markdown = language === 'markdown';
+		const timer = setTimeout(() => {
+			if (countingWords) words = countWords(source);
+			if (!countingCharacters) return;
+			let text = source;
+			// Markdown은 표시 기호를 빼고 센다. 해석에 실패하면 원문 그대로 센다.
+			if (markdown && instance) {
+				try { text = instance.plainText(source); } catch { /* 원문을 센다. */ }
+			}
+			characters = countCharacters(text);
+		}, 250);
 		return () => clearTimeout(timer);
 	});
 
@@ -325,6 +339,7 @@
 	<div class="live-status">
 		<span>{t('editor.status.lineCol',settings.language).replace('{{line}}',String(cursor.line)).replace('{{col}}',String(cursor.column))}</span>
 		{#if settings.wordCount}<span>{t('editor.status.words',settings.language).replace('{{count}}',String(words))}</span>{/if}
+		{#if settings.characterCount}<span>{t('editor.status.characters',settings.language).replace('{{count}}',characters.total.toLocaleString()).replace('{{withoutSpaces}}',characters.withoutSpaces.toLocaleString())}</span>{/if}
 		<span>{language}</span><span>{tabManager.activeTab?.encoding ?? 'UTF-8'}</span>
 	</div>
 {/if}

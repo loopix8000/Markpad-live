@@ -4,6 +4,7 @@ import { commands } from '../src/lib/bindings.js';
 import { clipboardMarkdown, embedFile, writeSelection } from '../src/lib/live/clipboard.js';
 import { openLiveEditor, type LiveEditor } from '../src/lib/live/editor.js';
 import { retainLiveEditors } from '../src/lib/live/tabs.js';
+import { countCharacters } from '../src/lib/utils/wordCount.js';
 
 const open: LiveEditor[] = [];
 async function edit(id: string, text: string, literal = false) {
@@ -358,4 +359,14 @@ test('find keeps its matches current while the document is edited', async () => 
 	e.load('no pets here', false, '');
 	assert.deepEqual(seen, [3, 0]);
 	assert.deepEqual(marked(e), []);
+});
+
+// 상태 표시줄의 글자 수는 화면에 읽히는 글자를 센다. 원문 편집 창에서도 같은 수가 나와야 한다.
+test('the character count reads the Markdown as text, the same in the live and source panes', async () => {
+	const markdown = '---\ntitle: 머리말\n---\n\n# 제목\n\n**굵은** 글과 [링크](https://example.com) `코드`\n\n<div>html</div>\n';
+	const live = await edit('count', markdown);
+	const source = await openLiveEditor('count', 'source');
+	const expected = countCharacters('제목굵은 글과 링크 코드');
+	assert.deepEqual(countCharacters(live.plainText(markdown)), expected);
+	assert.deepEqual(countCharacters(source.plainText(markdown)), expected);
 });

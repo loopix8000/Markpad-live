@@ -1,7 +1,7 @@
-import { Editor, commandsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, rootCtx, remarkStringifyOptionsCtx, serializerCtx } from '@milkdown/kit/core';
+import { Editor, commandsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, remarkCtx, rootCtx, remarkStringifyOptionsCtx, serializerCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { commonmark, createCodeBlockCommand, createCodeBlockInputRule, imageSchema, listItemSchema, syncHeadingIdPlugin, toggleEmphasisCommand, toggleInlineCodeCommand, toggleStrongCommand, docSchema, textSchema, wrapInBlockquoteCommand, wrapInBulletListCommand, wrapInHeadingCommand, wrapInOrderedListCommand } from '@milkdown/kit/preset/commonmark';
-import { gfm, addRowAfterCommand, addRowBeforeCommand, insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
+import { gfm, remarkGFMPlugin, addRowAfterCommand, addRowBeforeCommand, insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm';
 import { history } from '@milkdown/kit/plugin/history';
 import { closeHistory, redo, undo } from '@milkdown/kit/prose/history';
 import { keydownHandler } from '@milkdown/kit/prose/keymap';
@@ -19,6 +19,7 @@ import { frontmatter, math, protectSource, sourceBlock, SourceDocument } from '.
 import { selectInlineCode } from './markRange.js';
 import { findPlugin, findStatus, refreshFind, stepFind, type FindQuery, type FindStatus } from './find.js';
 import { trackLiveTab } from './tabs.js';
+import { markdownPlainText } from '../utils/wordCount.js';
 
 type Host = {
 	editable(): boolean;
@@ -186,7 +187,8 @@ export class LiveEditor {
 			});
 		});
 		if (this.surface === 'source') {
-			this.milk.use(docSchema).use(sourceDoc).use(textSchema).use(sourceBlock);
+			// 해석 플러그인은 글자 수(`plainText`)가 실시간 편집 창과 같은 트리를 얻도록 붙인다. 원문 편집은 해석하지 않는다.
+			this.milk.use(docSchema).use(sourceDoc).use(textSchema).use(sourceBlock).use(frontmatter).use(math).use(remarkGFMPlugin);
 		} else {
 			this.milk.use(underline).use(frontmatter).use(math).use(protectSource)
 				// 첫 번째 block 타입이 새 문단이 되므로 원문 보존 노드는 일반 문단 뒤에 등록한다.
@@ -294,6 +296,10 @@ export class LiveEditor {
 			}
 		}
 		return this.ctx.get(serializerCtx)(doc.cut(selection.from, selection.to)).replace(/\n$/, '');
+	}
+	/** 글자 수를 셀 본문. 원문 편집에서도 같은 수가 나오도록 화면의 문서 대신 Markdown을 해석한다. */
+	plainText(markdown: string): string {
+		return markdownPlainText(this.ctx.get(remarkCtx).parse(markdown));
 	}
 	insert(text: string) {
 		if (!this.host?.editable()) return;

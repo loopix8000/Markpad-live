@@ -30,6 +30,7 @@ export default {
         vimMode: 'Vim模式',
         statusBar: '状态栏',
         wordCount: '字数统计',
+        characterCount: '字符统计',
         lineHighlight: '高亮当前行',
         occurrencesHighlight: '高亮匹配项',
         showWhitespace: '显示空白字符',
@@ -376,7 +377,8 @@ export default {
             lineCol: '行 {{line}}, 列 {{col}}',
             selected: '已选择 {{count}}',
             selections: '{{count}} 个选择',
-            words: '{{count}} 字'
+            words: '{{count}} 字',
+            characters: '{{count}} 字符 (不含空格 {{withoutSpaces}})'
         }
     },
     frontMatter: {

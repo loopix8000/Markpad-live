@@ -26,6 +26,7 @@ export default {
         vimMode: 'Vimモード',
         statusBar: 'ステータスバー',
         wordCount: '単語数',
+        characterCount: '文字数',
         lineHighlight: '行のハイライト',
         occurrencesHighlight: '一致箇所の強調',
         showWhitespace: '空白を表示',
@@ -374,7 +375,8 @@ export default {
             lineCol: '行 {{line}}, 列 {{col}}',
             selected: '{{count}} 選択',
             selections: '{{count}} つの選択',
-            words: '{{count}} 語'
+            words: '{{count}} 語',
+            characters: '{{count}} 文字 (空白除く {{withoutSpaces}} 文字)'
         }
     },
     frontMatter: {

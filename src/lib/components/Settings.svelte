@@ -31,6 +31,7 @@
 		type SettingsRow,
 	} from '../utils/settingsPanes.js';
 	import { createSettingsOpen } from '../utils/settingsOpen.svelte.js';
+	import { BUNDLED_FONTS, isUnlistedFont, systemOnlyFonts } from '../utils/bundledFonts.js';
 	import type { LanguageCode, TranslationKey } from '../utils/i18n.js';
 	import { getEditorToolbarTools } from '../utils/editorToolbar.js';
 	import { getTitlebarToolbarActions, type TitlebarToolbarPlacement } from '../utils/titlebarToolbar.js';
@@ -797,11 +798,22 @@
 		<div class="setting-item" class:modified={rowModified(row)} class:inactive={row.inactive?.(settings) ?? false}>
 			<label for={row.id} class:has-hint={!!row.hintKey} title={rowTitle(row)}>{t(row.labelKey, settings.language)}{#if row.hintKey}<span class="setting-hint">{t(row.hintKey, settings.language)}</span>{/if}</label>
 			{#if row.kind === 'font'}
+				{@const fontLabel = (family: string, label: string) => family === defaultFonts[row.key] ? label + ' (' + t('settings.default', settings.language) + ')' : label}
 				<div class="select-wrapper">
 					<select id={row.id} bind:value={settings[row.key]}>
-						{#each dialog.systemFonts as font}
-							<option value={font}>{font === defaultFonts[row.key] ? font + ' (' + t('settings.default', settings.language) + ')' : font}</option>
-						{/each}
+						{#if isUnlistedFont(settings[row.key], dialog.systemFonts)}
+							<option value={settings[row.key]}>{fontLabel(settings[row.key], settings[row.key])}</option>
+						{/if}
+						<optgroup label={t('settings.bundledFonts', settings.language)}>
+							{#each BUNDLED_FONTS as font (font.family)}
+								<option value={font.family}>{fontLabel(font.family, font.label)}</option>
+							{/each}
+						</optgroup>
+						<optgroup label={t('settings.systemFonts', settings.language)}>
+							{#each systemOnlyFonts(dialog.systemFonts) as font}
+								<option value={font}>{fontLabel(font, font)}</option>
+							{/each}
+						</optgroup>
 					</select>
 					<svg class="select-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
 				</div>

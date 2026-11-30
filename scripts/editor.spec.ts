@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe,test } from 'vitest';
 
-import { countWords } from '../src/lib/utils/wordCount.js';
+import { countCharacters, countWords } from '../src/lib/utils/wordCount.js';
 import { contextMenuFor,editorContextMenuItems,type EditorMenuPane } from '../src/lib/utils/viewerContextMenu.js';
 import { type LanguageCode } from '../src/lib/utils/i18n.js';
 import { translations } from './allTranslations.js';
@@ -62,6 +62,22 @@ describe('word count', () => {
 		// horizontal rule and now goes with them: it used to count as a word only
 		// because `_` is in `\w`.
 		assert.equal(countWords('--- *** ### ___'), 0);
+	});
+});
+
+describe('character count', () => {
+	test('counts with and without spaces, leaving line breaks out of both', () => {
+		assert.deepEqual(countCharacters('안녕하세요 여러분\r\n반갑습니다'), { total: 14, withoutSpaces: 13 });
+		assert.deepEqual(countCharacters(''), { total: 0, withoutSpaces: 0 });
+		assert.deepEqual(countCharacters('\n\n'), { total: 0, withoutSpaces: 0 });
+	});
+
+	test('a character outside the BMP is one character, not two UTF-16 units', () => {
+		assert.deepEqual(countCharacters('😀𠀀가'), { total: 3, withoutSpaces: 3 });
+	});
+
+	test('tabs and full-width spaces are spaces', () => {
+		assert.deepEqual(countCharacters('가\t나　다'), { total: 5, withoutSpaces: 3 });
 	});
 });
 

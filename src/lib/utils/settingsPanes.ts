@@ -107,6 +107,7 @@ export const SETTINGS_PANES: Record<'editor' | 'preview' | 'appearance' | 'files
 			{ kind: 'toggle', id: 'editor-status-bar', labelKey: 'settings.statusBar', key: 'statusBar' },
 			// The word count is drawn in the status bar: without one it shows nothing.
 			{ kind: 'toggle', id: 'editor-word-count', labelKey: 'settings.wordCount', key: 'wordCount', inactive: (s) => !s.statusBar },
+			{ kind: 'toggle', id: 'editor-character-count', labelKey: 'settings.characterCount', key: 'characterCount', inactive: (s) => !s.statusBar },
 		],
 	},
 	preview: {

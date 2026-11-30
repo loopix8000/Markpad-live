@@ -100,6 +100,8 @@ const en = {
         previewBodyFont: 'Body font',
         previewBodyFontSize: 'Body font size',
         previewCodeFont: 'Code font',
+        bundledFonts: 'Built-in fonts',
+        systemFonts: 'System fonts',
         previewCodeFontSize: 'Code font size',
         wrapColumn: 'Wrap Column',
         wordWrap: 'Word Wrap',
@@ -108,6 +110,7 @@ const en = {
         vimMode: 'Vim Mode',
         statusBar: 'Status Bar',
         wordCount: 'Word Count',
+        characterCount: 'Character Count',
         lineHighlight: 'Highlight Current Line',
         occurrencesHighlight: 'Highlight Occurrences',
         showWhitespace: 'Show Whitespace',
@@ -444,7 +447,8 @@ const en = {
             lineCol: 'Ln {{line}}, Col {{col}}',
             selected: '{{count}} selected',
             selections: '{{count}} selections',
-            words: '{{count}} words'
+            words: '{{count}} words',
+            characters: '{{count}} characters ({{withoutSpaces}} without spaces)'
         }
     },
     frontMatter: {

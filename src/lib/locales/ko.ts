@@ -18,6 +18,8 @@ export default {
         previewBodyFont: '본문 글꼴',
         previewBodyFontSize: '본문 글꼴 크기',
         previewCodeFont: '코드 글꼴',
+        bundledFonts: '내장 글꼴',
+        systemFonts: '시스템 글꼴',
         previewCodeFontSize: '코드 글꼴 크기',
         wrapColumn: '자동 줄 바꿈 열',
         wordWrap: '자동 줄 바꿈',
@@ -26,6 +28,7 @@ export default {
         vimMode: 'Vim 모드',
         statusBar: '상태 표시줄',
         wordCount: '단어 수',
+        characterCount: '글자 수',
         lineHighlight: '줄 강조',
         occurrencesHighlight: '일치 항목 강조',
         showWhitespace: '공백 표시',
@@ -374,7 +377,8 @@ export default {
             lineCol: '줄 {{line}}, 열 {{col}}',
             selected: '{{count}}개 선택됨',
             selections: '{{count}}개 선택 영역',
-            words: '{{count}}개 단어'
+            words: '{{count}}개 단어',
+            characters: '{{count}}자 (공백 제외 {{withoutSpaces}}자)'
         }
     },
     frontMatter: {

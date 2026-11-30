@@ -33,8 +33,20 @@
  * fail that way.
  */
 
-/** `@font-face` families KaTeX declares; nothing else in the app ships fonts. */
+/** `@font-face` families KaTeX declares. */
 const KATEX_FAMILY_PREFIX = 'KaTeX_';
+
+/**
+ * 앱에 내장한 글꼴(`src/fonts.css`)의 `@font-face`인지. 내보낸 파일에는 넣지 않는다.
+ *
+ * 한글 글꼴은 unicode-range 조각마다 규칙이 하나라 수백 개가 되는데, 그 `url()`은 앱 안의
+ * 주소라 내보낸 파일 옆에서는 열리지 않고 내보내기 CSP(`font-src data:`)도 막는다.
+ * 남겨 봐야 파일만 커진다. KaTeX의 규칙은 `inlineKatexFontFaces`가 따로 처리한다.
+ */
+export function isAppFontFace(cssText: string): boolean {
+	const text = cssText.trim();
+	return /^@font-face\b/i.test(text) && !text.includes(KATEX_FAMILY_PREFIX);
+}
 
 function unquote(value: string): string {
 	return value.trim().replace(/^["']|["']$/g, '');
