@@ -9,7 +9,7 @@ import { isAssetUrl, normalizeAssetPath, renderStaticFrontMatterPanel, resolveEx
 import { hasMarkdownLinkExtension, MARKDOWN_LINK_EXTENSIONS, resolveMarkdownTargetPath } from '../src/lib/utils/markdownLinks.js';
 import { askToOpenExportedFile } from '../src/lib/utils/openExportedFile.js';
 import { fontFamilyValue } from '../src/lib/utils/fontFamily.js';
-import { absolutizeKatexFontUrls, collectUsedKatexFamilies, findKatexFontFaces, inlineKatexFontFaces, isAppFontFace, katexFontUrlsToEmbed } from '../src/lib/utils/exportFonts.ts';
+import { absolutizeKatexFontUrls, collectUsedKatexFamilies, findKatexFontFaces, inlineKatexFontFaces, katexFontUrlsToEmbed } from '../src/lib/utils/exportFonts.ts';
 import { renderRichContent } from '../src/lib/utils/richContent.ts';
 import { resetRichContentCache } from '../src/lib/utils/richContentCache.ts';
 import { ALLOWED_MARKDOWN_URI_REGEXP } from '../src/lib/utils/sanitize.js';
@@ -1729,15 +1729,5 @@ describe('task list stylesheet rules', () => {
 				`${part} is app state: the printed article cannot contain it, so the print sheet must not mention it`,
 			);
 		}
-	});
-});
-
-// 내장 한글 글꼴은 unicode-range 조각마다 규칙이 있어 수백 개다. 내보낸 파일에서는 쓸 수 없으므로 뺀다.
-describe('bundled app fonts in an export', () => {
-	test('the app font faces are left out, KaTeX faces and ordinary rules are kept', () => {
-		assert.equal(isAppFontFace("@font-face { font-family: \"Pretendard Variable\"; src: url(\"/_app/a.woff2\") format(\"woff2-variations\"); }"), true);
-		assert.equal(isAppFontFace("  @font-face { font-family: \"Nanum Gothic\"; unicode-range: U+AC00-D7A3; }"), true);
-		assert.equal(isAppFontFace("@font-face { font-family: KaTeX_Main; src: url(\"/_app/k.woff2\"); }"), false);
-		assert.equal(isAppFontFace('.markdown-body { font-family: "Pretendard Variable", sans-serif; }'), false);
 	});
 });

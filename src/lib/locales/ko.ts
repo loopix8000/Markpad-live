@@ -18,8 +18,6 @@ export default {
         previewBodyFont: '본문 글꼴',
         previewBodyFontSize: '본문 글꼴 크기',
         previewCodeFont: '코드 글꼴',
-        bundledFonts: '내장 글꼴',
-        systemFonts: '시스템 글꼴',
         previewCodeFontSize: '코드 글꼴 크기',
         wrapColumn: '자동 줄 바꿈 열',
         wordWrap: '자동 줄 바꿈',

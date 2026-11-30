@@ -181,48 +181,28 @@ export interface DefaultFonts {
 	codeFont: string;
 }
 
-/** 문서와 편집기의 기본 글꼴. 앱에 내장했으므로 어느 OS에서나 같다 (`src/fonts.css`). */
-const BUNDLED_TEXT_FONT = 'Pretendard Variable';
-
 export const DEFAULT_FONTS: Record<OSType, DefaultFonts> = {
 	macos: {
-		editorFont: BUNDLED_TEXT_FONT,
-		previewFont: BUNDLED_TEXT_FONT,
+		editorFont: 'Menlo',
+		previewFont: 'Helvetica Neue',
 		codeFont: 'Menlo',
 	},
 	windows: {
-		editorFont: BUNDLED_TEXT_FONT,
-		previewFont: BUNDLED_TEXT_FONT,
+		editorFont: 'Consolas',
+		previewFont: 'Segoe UI',
 		codeFont: 'Consolas',
 	},
 	linux: {
-		editorFont: BUNDLED_TEXT_FONT,
-		previewFont: BUNDLED_TEXT_FONT,
+		editorFont: 'Monospace',
+		previewFont: 'system-ui',
 		codeFont: 'Monospace',
 	},
 	unknown: {
-		editorFont: BUNDLED_TEXT_FONT,
-		previewFont: BUNDLED_TEXT_FONT,
+		editorFont: 'Consolas',
+		previewFont: 'Segoe UI',
 		codeFont: 'Consolas',
 	},
 };
-
-/**
- * Pretendard가 기본값이 되기 전의 OS별 기본값.
- *
- * 설정은 처음 실행할 때 현재 값을 모두 저장하므로, 글꼴을 한 번도 고르지 않은 사용자도
- * 예전 기본값이 저장돼 있다. 그 값은 고른 것으로 보지 않아야 새 기본값이 적용된다.
- */
-const LEGACY_DEFAULT_FONTS: Record<'editorFont' | 'previewFont', readonly string[]> = {
-	editorFont: ['Consolas', 'Menlo', 'Monospace'],
-	previewFont: ['Segoe UI', 'Helvetica Neue', 'system-ui'],
-};
-
-/** 저장된 글꼴이 사용자가 직접 고른 것인지. 저장값이 없거나 예전 기본값이면 아니다. */
-export function isChosenFont(field: keyof DefaultFonts, stored: string | null): boolean {
-	if (stored === null) return false;
-	return field === 'codeFont' || !LEGACY_DEFAULT_FONTS[field].includes(stored);
-}
 
 export type TabPosition = 'top' | 'left' | 'right';
 export type SidebarStackOrder = 'openFilesTop' | 'folderTop';
@@ -672,9 +652,9 @@ export class SettingsStore {
 		// write effects run, because those effects seed every key with the
 		// current value; asking localStorage later would always find something.
 		const hasStoredFontFamily = {
-			editorFont: isChosenFont('editorFont', localStorage.getItem('editor.font')),
-			previewFont: isChosenFont('previewFont', localStorage.getItem('preview.font')),
-			codeFont: isChosenFont('codeFont', localStorage.getItem('preview.codeFont')),
+			editorFont: localStorage.getItem('editor.font') !== null,
+			previewFont: localStorage.getItem('preview.font') !== null,
+			codeFont: localStorage.getItem('preview.codeFont') !== null,
 		};
 
 		loadPersistedSettings(this, entries);

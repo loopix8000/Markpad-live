@@ -429,25 +429,6 @@ describe('os type fallback', async () => {
 		assert.equal(store.editorFont, DEFAULT_FONTS.unknown.editorFont);
 	});
 
-	// 기본 글꼴이 Pretendard로 바뀌기 전에는 첫 실행 때 OS 기본값이 그대로 저장됐다.
-	// 그 값은 고른 것이 아니므로 새 기본값으로 바뀌고, 직접 고른 글꼴은 그대로 남는다.
-	test('a font stored as the old OS default moves to the new default, a chosen one stays', async () => {
-		osTypeAnswer = 'windows';
-		localStorage.clear();
-		localStorage.setItem('preview.font', 'Segoe UI');
-		localStorage.setItem('editor.font', 'D2Coding');
-		localStorage.setItem('preview.codeFont', 'Consolas');
-		const store = new SettingsStore();
-		onTestFinished(() => store.dispose());
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		flushSync();
-
-		assert.equal(store.previewFont, 'Pretendard Variable');
-		assert.equal(store.editorFont, 'D2Coding');
-		assert.equal(store.codeFont, 'Consolas');
-		assert.equal(localStorage.getItem('preview.font'), 'Pretendard Variable');
-	});
-
 	test('a real answer is still honoured', async () => {
 		const store = bootWith('macos');
 		await new Promise((resolve) => setTimeout(resolve, 0));

@@ -15,7 +15,6 @@ import {
 	collectUsedKatexFamilies,
 	fetchFontDataUrls,
 	inlineKatexFontFaces,
-	isAppFontFace,
 	katexFontUrlsToEmbed,
 } from './exportFonts.js';
 import { MERMAID_PRINT_THEME } from './mermaidPrint.js';
@@ -496,7 +495,6 @@ export async function exportAsHtml(ctx: ExportContext): Promise<ExportHtmlResult
 	for (const sheet of document.styleSheets) {
 		try {
 			for (const rule of sheet.cssRules) {
-				if (isAppFontFace(rule.cssText)) continue;
 				// The stylesheet's own URL is the base KaTeX's relative font
 				// sources resolve against, and it is only available here.
 				styles += absolutizeKatexFontUrls(rule.cssText, sheet.href) + '\n';

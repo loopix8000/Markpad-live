@@ -100,8 +100,6 @@ const en = {
         previewBodyFont: 'Body font',
         previewBodyFontSize: 'Body font size',
         previewCodeFont: 'Code font',
-        bundledFonts: 'Built-in fonts',
-        systemFonts: 'System fonts',
         previewCodeFontSize: 'Code font size',
         wrapColumn: 'Wrap Column',
         wordWrap: 'Word Wrap',

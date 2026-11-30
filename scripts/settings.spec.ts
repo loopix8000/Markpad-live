@@ -1095,7 +1095,7 @@ describe('settings file export and import', async () => {
 	// settings.spec.ts: the store is a runes module.
 	(window as any).__TAURI_INTERNALS__ = { invoke: async () => 'macos' };
 
-	const { DEFAULT_FONTS, SettingsStore, ZOOM_LEVEL_RANGE, applySettings, createSettingsPersistence, exportSettings, parseSettingsFile } = await import(
+	const { SettingsStore, ZOOM_LEVEL_RANGE, applySettings, createSettingsPersistence, exportSettings, parseSettingsFile } = await import(
 		'../src/lib/stores/settings.svelte.js'
 	);
 
@@ -1154,7 +1154,7 @@ describe('settings file export and import', async () => {
 
 	test('a font family left at the OS default is not exported', () => {
 		const store = freshStore();
-		store.editorFont = DEFAULT_FONTS.macos.editorFont;
+		store.editorFont = 'Menlo';
 		store.previewFont = 'Georgia';
 		const { settings } = JSON.parse(exportSettings(store));
 

@@ -2,7 +2,6 @@ import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import adapter from "@sveltejs/adapter-static";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
-import { dropWoffFallback } from "./scripts/drop-woff-fallback.mjs";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -22,11 +21,6 @@ export default defineConfig(async () => ({
   ],
   build: {
     chunkSizeWarningLimit: 6000,
-  },
-  css: {
-    postcss: {
-      plugins: [dropWoffFallback],
-    },
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
