@@ -6,7 +6,7 @@ import { history } from '@milkdown/kit/plugin/history';
 import { closeHistory, redo, undo } from '@milkdown/kit/prose/history';
 import { keydownHandler } from '@milkdown/kit/prose/keymap';
 import { AllSelection, EditorState, NodeSelection, Selection, TextSelection } from '@milkdown/kit/prose/state';
-import { Slice } from '@milkdown/kit/prose/model';
+import { Slice, type Node as DocNode, type ResolvedPos } from '@milkdown/kit/prose/model';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { underline, serializeUnderline } from './underline.js';
 import { addColumnAfter, deleteColumn } from '@milkdown/kit/prose/tables';
@@ -38,6 +38,32 @@ const pool = new Map<string, TabEditors>();
 
 // 원문 편집에서는 전체 선택이나 줄 삭제 후에도 일반 Markdown 입력 규칙이 실행되지 않는다.
 const sourceDoc = $node('doc', () => ({ ...docSchema.schema, content: 'source_block' }));
+
+/**
+ * 선택에서 실제로 고른 내용의 범위. 고른 것이 없으면 null.
+ *
+ * 줄 끝까지 끌면 선택 끝이 다음 블록 맨 앞에 걸리고, 줄 앞(체크박스 쪽)에서 끌기 시작하면
+ * 선택 시작이 블록 사이나 앞 블록 맨 끝에 놓인다. 그대로 잘라 직렬화하면 글자 하나 없이
+ * 걸친 블록이 빈 문단으로 남아 `* [ ] <br />` 같은 빈 항목이 함께 복사되므로,
+ * 양 끝을 안쪽의 가장 가까운 내용 위치로 옮긴다.
+ */
+function selectedContent(doc: DocNode, from: number, to: number): { $from: ResolvedPos; $to: ResolvedPos } | null {
+	let $from = doc.resolve(from);
+	let $to = doc.resolve(to);
+	if (!$from.parent.inlineContent || $from.parentOffset === $from.parent.content.size) {
+		const start = $from.parent.inlineContent ? doc.resolve($from.after()) : $from;
+		const next = Selection.findFrom(start, 1);
+		if (!next) return null;
+		$from = next.$from;
+	}
+	if (!$to.parent.inlineContent || $to.parentOffset === 0) {
+		const end = $to.parent.inlineContent ? doc.resolve($to.before()) : $to;
+		const previous = Selection.findFrom(end, -1);
+		if (!previous) return null;
+		$to = previous.$to;
+	}
+	return $from.pos < $to.pos ? { $from, $to } : null;
+}
 
 export function openLiveEditor(id: string, surface: Surface = 'live'): Promise<LiveEditor> {
 	let group = pool.get(id);
@@ -301,7 +327,10 @@ export class LiveEditor {
 				return this.ctx.get(serializerCtx)(doc.type.create(null, paragraph.create(null, inline))).replace(/\n$/, '');
 			}
 		}
-		return this.ctx.get(serializerCtx)(doc.cut(selection.from, selection.to)).replace(/\n$/, '');
+		// 블록을 넘는 선택은 목록·제목 구조째 복사하되, 글자 없이 걸친 경계 블록은 뺀다.
+		const range = selectedContent(doc, selection.from, selection.to);
+		if (!range) return '';
+		return this.ctx.get(serializerCtx)(doc.cut(range.$from.pos, range.$to.pos)).replace(/\n$/, '');
 	}
 	/** 글자 수를 셀 본문. 원문 편집에서도 같은 수가 나오도록 화면의 문서 대신 Markdown을 해석한다. */
 	plainText(markdown: string): string {

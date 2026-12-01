@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, test, vi } from 'vitest';
+import { TextSelection } from '@milkdown/kit/prose/state';
 import { commands } from '../src/lib/bindings.js';
 import { clipboardMarkdown, embedFile, writeSelection } from '../src/lib/live/clipboard.js';
 import { openLiveEditor, type LiveEditor } from '../src/lib/live/editor.js';
@@ -308,6 +309,26 @@ test('copying text chosen inside inline code copies only that text, without back
 	assert.equal(e.selectedMarkdown(), path.slice(1, 5));
 	e.select(start, start + path.length + 2);
 	assert.equal(e.selectedMarkdown(), `\`${path}\` 뒤`.slice(0, path.length + 4));
+});
+
+// 예전에는 작업 목록의 첫 줄을 끌어 고르면 선택 끝이 다음 항목 맨 앞에 걸리거나 시작이 체크박스 쪽
+// 블록 사이에 놓여, 글자 없이 걸친 항목이 `* [ ] <br />`로 함께 복사됐다.
+test('copying across list items leaves out an item the selection only touches at its edge', async () => {
+	const e = await edit('copy-task-edge', '* [ ] 첫째\n* [ ] 둘째');
+	const starts: number[] = [];
+	e.view.state.doc.descendants((node, pos) => { if (node.type.name === 'paragraph') starts.push(pos + 1); });
+	const [first, second] = starts;
+	const end = first + '첫째'.length;
+	const copied = (from: number, to: number) => {
+		e.view.dispatch(e.view.state.tr.setSelection(TextSelection.create(e.view.state.doc, from, to)));
+		return e.selectedMarkdown();
+	};
+	assert.equal(copied(first, second), '* [ ] 첫째');
+	assert.equal(copied(first - 1, second), '* [ ] 첫째');
+	assert.equal(copied(first - 1, first), '');
+	assert.equal(copied(end, second), '');
+	assert.equal(copied(end, second + 2), '* [ ] 둘째');
+	assert.equal(copied(first, second + 2), '* [ ] 첫째\n* [ ] 둘째');
 });
 
 function marked(e: LiveEditor) {
