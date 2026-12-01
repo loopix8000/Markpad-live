@@ -4,7 +4,7 @@ Each release's notes are taken from its section here. Add a section for the new 
 
 ## 0.1.6
 
-- The app icon is now a white tile with a thin outline and a shaded base, so it stands out on light and dark backgrounds alike.
+- The app icon is now a white tile with a grey outline, so it stands out on light and dark backgrounds alike.
 
 ## 0.1.5
 
