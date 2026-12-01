@@ -2,6 +2,10 @@
 
 Each release's notes are taken from its section here. Add a section for the new version before running the Build and Release workflow.
 
+## 0.1.6
+
+- The app icon is now a white tile with a thin outline and a shaded base, so it stands out on light and dark backgrounds alike.
+
 ## 0.1.5
 
 - A new app icon: a warm paper tile with a few lines of text.
