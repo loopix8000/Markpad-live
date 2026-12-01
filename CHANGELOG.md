@@ -5,6 +5,7 @@ Each release's notes are taken from its section here. Add a section for the new 
 ## 0.1.6
 
 - The app icon is now a white tile with a grey outline, so it stands out on light and dark backgrounds alike.
+- Copying a selection that spans list items no longer adds an empty item when the selection only touches the next or previous item at its edge.
 
 ## 0.1.5
 
