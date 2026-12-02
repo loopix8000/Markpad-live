@@ -963,7 +963,15 @@ export function createDocumentSession(options: DocumentSessionOptions) {
 		});
 	}
 
-	async function toggleTaskCheckbox(sourceLine: number, nowChecked: boolean) {
+	function toggleTaskCheckbox(sourceLine: number, nowChecked: boolean) {
+		return setTaskCheckboxes(new Map([[sourceLine, nowChecked]]));
+	}
+
+	/**
+	 * 여러 할 일 체크박스를 한 번에 바꾼다. 키는 원문 줄 번호, 값은 체크 여부다.
+	 * 끌어서 여러 개를 바꿀 때 한 번 고치고 한 번 저장하도록 하나로 묶었다.
+	 */
+	async function setTaskCheckboxes(states: ReadonlyMap<number, boolean>) {
 		const tab = tabManager.activeTab;
 		if (!tab) return false;
 		// Reading mode can reach a large file before its full buffer arrives.
@@ -988,8 +996,8 @@ export function createDocumentSession(options: DocumentSessionOptions) {
 		const updatedBody = body.replace(
 			new RegExp(String.raw`^(${LIST_MARKER_PREFIX}${LIST_MARKER}[ \t]+)${TASK_BOX}`, 'gm'),
 			(match, prefix, offset) => {
-				const line = body.slice(0, offset).split('\n').length;
-				if (line === sourceLine) return `${prefix}[${nowChecked ? 'x' : ' '}]`;
+				const checked = states.get(body.slice(0, offset).split('\n').length);
+				if (checked !== undefined) return `${prefix}[${checked ? 'x' : ' '}]`;
 				return match;
 			},
 		);
@@ -1184,5 +1192,5 @@ export function createDocumentSession(options: DocumentSessionOptions) {
 		}
 	}
 
-	return { loadMarkdown, openInNewTab, openInBackgroundTab, openFiles, openMissingFile, readRestoredTab, readActiveIfUnread, saveContent, saveContentAs, renameFile, toggleTaskCheckbox, allowOverwriteOnce, resolveExternalChange, resolveCatchUp, dirtyTabsChangedOnDisk, ensureFullContent, canCloseTab, isLossySaveRefused };
+	return { loadMarkdown, openInNewTab, openInBackgroundTab, openFiles, openMissingFile, readRestoredTab, readActiveIfUnread, saveContent, saveContentAs, renameFile, toggleTaskCheckbox, setTaskCheckboxes, allowOverwriteOnce, resolveExternalChange, resolveCatchUp, dirtyTabsChangedOnDisk, ensureFullContent, canCloseTab, isLossySaveRefused };
 }

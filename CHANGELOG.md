@@ -2,12 +2,16 @@
 
 Each release's notes are taken from its section here. Add a section for the new version before running the Build and Release workflow.
 
+## 0.1.7
+
+- Column selection, as in Notepad++. Hold **Alt** and drag, or press **Alt+Shift+Arrow** keys (Windows and Linux), to select the same columns across several lines. Typing, Backspace, Delete and paste then apply to every line, and short lines are padded with spaces. Copying a column and pasting it at a caret puts each line of the column on its own line.
+- Convert case, as in Notepad++: UPPERCASE (**Ctrl+Shift+U**), lowercase (**Ctrl+Shift+L**), Title Case, Sentence case and iNVERT cASE, from the editor's right-click menu (and **Edit › Convert Case** on macOS). Formatting such as bold and links is kept.
+- Drag across task checkboxes to change several at once, in the preview and in the editor. Every box between the one you pressed and the pointer takes the state the pressed box changes to; press **Esc** before letting go to cancel. The change is saved, and undone in the editor, in one step.
+
 ## 0.1.6
 
 - The app icon is now a white tile with a grey outline, so it stands out on light and dark backgrounds alike.
 - Copying a selection that spans list items no longer adds an empty item when the selection only touches the next or previous item at its edge.
-- Column selection, as in Notepad++. Hold **Alt** and drag, or press **Alt+Shift+Arrow** keys (Windows and Linux), to select the same columns across several lines. Typing, Backspace, Delete and paste then apply to every line, and short lines are padded with spaces. Copying a column and pasting it at a caret puts each line of the column on its own line.
-- Convert case, as in Notepad++: UPPERCASE (**Ctrl+Shift+U**), lowercase (**Ctrl+Shift+L**), Title Case, Sentence case and iNVERT cASE, from the editor's right-click menu (and **Edit › Convert Case** on macOS). Formatting such as bold and links is kept.
 
 ## 0.1.5
 

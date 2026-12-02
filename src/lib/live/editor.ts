@@ -20,6 +20,7 @@ import { selectInlineCode } from './markRange.js';
 import { findPlugin, findStatus, isReplaceKey, refreshFind, replaceAllFind, replaceFind, stepFind, type FindQuery, type FindStatus } from './find.js';
 import { trackLiveTab } from './tabs.js';
 import { textCaseCommand, type TextCase } from './textCase.js';
+import { startTaskDrag, type TaskChange } from '../utils/taskDrag.js';
 import { columnCopy, columnKeyDown, columnMouseDown, columnPaste, columnPlugin, columnTextInput, ColumnSelection, domMetrics, replaceColumns, type ColumnOptions } from './column.js';
 import { markdownPlainText } from '../utils/wordCount.js';
 
@@ -37,6 +38,8 @@ type Host = {
 type Surface = 'live' | 'source';
 type TabEditors = { panes: Map<Surface, Promise<LiveEditor>>; lastEdit?: { editor: LiveEditor; text: string } };
 const pool = new Map<string, TabEditors>();
+/** 할 일 체크박스가 속한 목록 항목의 위치. 끌어서 바꾼 상자를 문서에서 찾을 때 쓴다. */
+const taskPositions = new WeakMap<HTMLInputElement, () => number | undefined>();
 
 // 원문 편집에서는 전체 선택이나 줄 삭제 후에도 일반 Markdown 입력 규칙이 실행되지 않는다.
 const sourceDoc = $node('doc', () => ({ ...docSchema.schema, content: 'source_block' }));
@@ -143,6 +146,15 @@ export class LiveEditor {
 					if (this.host?.editable() && pos != null) view.dispatch(view.state.tr.setNodeAttribute(pos, 'checked', box.checked));
 					else box.checked = node.attrs.checked;
 				};
+				taskPositions.set(box, getPos);
+				// 끌어서 여러 상자를 한 번에 바꾼다. 놓으면 바뀐 상자들을 트랜잭션 하나로 저장해 한 번에 되돌릴 수 있다.
+				box.addEventListener('mousedown', event => {
+					if (!this.host?.editable()) return;
+					startTaskDrag(event, {
+						boxes: () => Array.from(view.dom.querySelectorAll<HTMLInputElement>('li.live-task > input[type="checkbox"]')),
+						commit: changes => this.setTasks(changes),
+					});
+				});
 				dom.append(box);
 			}
 			dom.append(contentDOM);
@@ -355,6 +367,18 @@ export class LiveEditor {
 		const range = selectedContent(doc, selection.from, selection.to);
 		if (!range) return '';
 		return this.ctx.get(serializerCtx)(doc.cut(range.$from.pos, range.$to.pos)).replace(/\n$/, '');
+	}
+	/** 끌어서 바꾼 할 일 체크박스들을 한 번에 저장한다. 하나라도 문서에서 찾지 못하면 아무것도 바꾸지 않는다. */
+	setTasks(changes: readonly TaskChange[]): boolean {
+		if (!this.host?.editable()) return false;
+		const tr = this.view.state.tr;
+		for (const { box, checked } of changes) {
+			const pos = taskPositions.get(box)?.();
+			if (pos == null || tr.doc.nodeAt(pos)?.type.name !== 'list_item') return false;
+			tr.setNodeAttribute(pos, 'checked', checked);
+		}
+		this.view.dispatch(closeHistory(tr));
+		return true;
 	}
 	/** 지금 선택이 열 선택(Alt+끌기)인지. */
 	columnSelected(): boolean {

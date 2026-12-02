@@ -101,6 +101,7 @@ import { blockMiddleClickNavigation, followDocumentLink, handlePreviewClick, han
 import { basename, canonicalizePath, isSameFilePath } from './utils/pathIdentity.js';
 import { ChoiceDialog } from './utils/choiceDialog.svelte.js';
 import { contextMenuFor, editorContextMenuItems, imageMenuItems, saveImageAs as saveImageAsFile } from './utils/viewerContextMenu.js';
+import { commitPreviewTasks, startTaskDrag } from './utils/taskDrag.js';
 import { seedFindBar } from './utils/findSeed.js';
 import { createRecentFiles } from './utils/recentFiles.js';
 
@@ -1628,16 +1629,18 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		}
 	}
 
-	async function toggleTaskCheckbox(checkbox: HTMLInputElement, nowChecked: boolean): Promise<boolean> {
-		const sourcePosition = checkbox.closest('li')?.getAttribute('data-sourcepos');
-		const sourceLine = Number(sourcePosition?.match(/^(\d+):/)?.[1]);
-		if (!Number.isInteger(sourceLine) || sourceLine < 1) return false;
-		if (!(await documentSession.toggleTaskCheckbox(sourceLine, nowChecked))) return false;
-		const li = checkbox.closest('li');
-		if (li) {
-			li.classList.toggle('task-done', nowChecked);
-		}
-		return true;
+	function toggleTaskCheckbox(checkbox: HTMLInputElement, nowChecked: boolean): Promise<boolean> {
+		return commitPreviewTasks([{ box: checkbox, checked: nowChecked }], documentSession.setTaskCheckboxes);
+	}
+
+	// 체크박스를 끌어서 여러 개를 한 번에 바꾼다. 클릭 하나도 이 경로로 바뀐다(키보드는 change로 바뀐다).
+	function handleTaskCheckboxDrag(event: MouseEvent) {
+		const target = event.target;
+		if (!(target instanceof HTMLInputElement) || !target.hasAttribute('data-task-checkbox')) return;
+		startTaskDrag(event, {
+			boxes: () => Array.from(markdownBody?.querySelectorAll<HTMLInputElement>('input[data-task-checkbox]') ?? []),
+			commit: changes => commitPreviewTasks(changes, documentSession.setTaskCheckboxes),
+		});
 	}
 
 
@@ -3031,7 +3034,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 									class:soft-breaks={!settings.previewNewlineBreaks}
 									onscroll={handleScroll}
 									onclick={handleLinkClick}
-									onmousedown={handleLinkMiddleClick}
+									onmousedown={(e) => { handleTaskCheckboxDrag(e); handleLinkMiddleClick(e); }}
 									onchange={handleTaskCheckboxChange}
 									onkeydown={(e) => {
 										const target = e.target as HTMLElement;

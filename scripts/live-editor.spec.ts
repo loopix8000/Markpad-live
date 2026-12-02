@@ -788,3 +788,37 @@ describe('text case', () => {
 		assert.equal(e.source.text, 'keep me');
 	});
 });
+
+// 할 일 체크박스를 끌어서 여러 개를 한 번에 바꾼다. 끌기 자체는 tasks.spec.ts에서 본다.
+describe('task checkbox drag', () => {
+	function boxesOf(e: LiveEditor) {
+		const boxes = Array.from(e.view.dom.querySelectorAll<HTMLInputElement>('li.live-task > input'));
+		// jsdom에는 배치가 없다. i번째 상자의 세로 가운데를 i*20+10에 둔다.
+		boxes.forEach((box, i) => vi.spyOn(box, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, i * 20, 16, 16)));
+		return boxes;
+	}
+	const mouse = (type: string, y: number, target: EventTarget = window) =>
+		target.dispatchEvent(new MouseEvent(type, { clientX: 5, clientY: y, button: 0, bubbles: true, cancelable: true }));
+
+	test('dragging down a task list checks every box on the way and undoes in one step', async () => {
+		const e = await edit('task-drag', '* [ ] one\n* [ ] two\n* [x] three\n* [ ] four');
+		const boxes = boxesOf(e);
+		mouse('mousedown', 10, boxes[0]);
+		mouse('mousemove', 50);
+		mouse('mouseup', 50);
+		assert.equal(e.source.text, '* [x] one\n* [x] two\n* [x] three\n* [ ] four');
+		e.action('undo');
+		assert.equal(e.source.text, '* [ ] one\n* [ ] two\n* [x] three\n* [ ] four');
+	});
+
+	test('a read-only document keeps its boxes', async () => {
+		const e = await edit('task-drag-readonly', '* [ ] one\n* [ ] two');
+		e.host!.editable = () => false;
+		const boxes = boxesOf(e);
+		mouse('mousedown', 10, boxes[0]);
+		mouse('mousemove', 30);
+		mouse('mouseup', 30);
+		assert.equal(e.source.text, '* [ ] one\n* [ ] two');
+		assert.deepEqual(boxes.map(box => box.checked), [false, false]);
+	});
+});

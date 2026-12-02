@@ -1549,6 +1549,26 @@ describe('task toggle line endings', () => {
 		assert.equal(tab.previewedRawContent, tab.rawContent, 'the render effect has nothing to do');
 	});
 
+	// 체크박스를 끌어 여러 개를 바꾸면 한 번 고치고 한 번 저장한다.
+	test('several tasks set at once are written in one save, each to its own line', async () => {
+		const doc = ['intro', '', '- [ ] one', '- [x] two', '- [ ] three'].join('\r\n') + '\r\n';
+		tabManager.closeAll();
+		invokeCalls = [];
+		handleInvoke = (cmd) => {
+			if (cmd === 'open_markdown_preview') return [doc, false, false];
+			if (cmd === 'read_file_content_checked') return [doc, false];
+			return null;
+		};
+		const session = makeSession();
+		await session.loadMarkdown('/docs/tasks.md');
+
+		assert.equal(await session.setTaskCheckboxes(new Map([[3, true], [4, false], [5, true]])), true);
+
+		const writes = invokeCalls.filter((call) => call.cmd === 'save_file_content');
+		assert.equal(writes.length, 1);
+		assert.equal(writes[0].args.content, ['intro', '', '- [x] one', '- [ ] two', '- [x] three'].join('\r\n') + '\r\n');
+	});
+
 	// #804: with auto-save off the toggle is an unsaved edit like any other. It used
 	// to save the whole buffer, taking the user's unsaved typing to disk with it.
 	test('with auto-save off a toggle leaves the tab unsaved', async () => {
