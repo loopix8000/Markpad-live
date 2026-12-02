@@ -19,6 +19,7 @@ import { frontmatter, math, protectSource, sourceBlock, SourceDocument } from '.
 import { selectInlineCode } from './markRange.js';
 import { findPlugin, findStatus, isReplaceKey, refreshFind, replaceAllFind, replaceFind, stepFind, type FindQuery, type FindStatus } from './find.js';
 import { trackLiveTab } from './tabs.js';
+import { textCaseCommand, type TextCase } from './textCase.js';
 import { columnCopy, columnKeyDown, columnMouseDown, columnPaste, columnPlugin, columnTextInput, ColumnSelection, domMetrics, replaceColumns, type ColumnOptions } from './column.js';
 import { markdownPlainText } from '../utils/wordCount.js';
 
@@ -113,6 +114,12 @@ export class LiveEditor {
 				return true;
 			}])));
 		const formatting = keydownHandler(keys);
+		// 대소문자 변환은 원문 편집에서도 쓴다.
+		const cases = keydownHandler(Object.fromEntries(SHORTCUTS.filter(s => s.id.startsWith('case-'))
+			.flatMap(s => s.chords.map(chord => [chord.replaceAll('+', '-').replace(/[A-Z]$/, c => c.toLowerCase()), () => {
+				this.host?.command(s.id);
+				return true;
+			}]))));
 		const images = $view(imageSchema.node, () => node => {
 			const dom = document.createElement('img');
 			const url = localSrc(String(node.attrs.src), this.host?.path() ?? this.path);
@@ -191,6 +198,7 @@ export class LiveEditor {
 						this.host?.command(({v:'paste', c:'copy', x:'cut', f:'find'} as Record<string,string>)[event.key.toLowerCase()]);
 						return true;
 					}
+					if (cases(view, event)) return true;
 					return !this.literal && formatting(view, event);
 				},
 				handlePaste: (_view, event) => {
@@ -417,6 +425,10 @@ export class LiveEditor {
 				? TextSelection.create(state.doc, 1, state.doc.content.size - 1)
 				: new AllSelection(state.doc);
 			dispatch(state.tr.setSelection(selection));
+			return;
+		}
+		if (id.startsWith('case-')) {
+			if (this.host?.editable()) textCaseCommand(id.slice('case-'.length) as TextCase)(state, dispatch);
 			return;
 		}
 		if (this.literal && id !== 'undo' && id !== 'redo') return;

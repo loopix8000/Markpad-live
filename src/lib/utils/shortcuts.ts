@@ -258,6 +258,10 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 	// — so the tie-break is adjacency: the third list button gets the digit next
 	// to the two the first two took.
 	{ id: 'fmt-checklist', labelKey: 'menu.checklist', chords: ['Mod+Shift+9'], group: 'edit', editorAction: true },
+	// 대소문자 변환. Notepad++는 대문자에 Ctrl+Shift+U, 소문자에 Ctrl+U를 쓰지만 Ctrl+U는 여기서 밑줄이라,
+	// 소문자는 VS Code 확장들이 흔히 쓰는 Shift+L 쪽을 짝으로 쓴다. 나머지 세 가지는 메뉴에만 있다.
+	{ id: 'case-upper', labelKey: 'menu.upperCase', chords: ['Mod+Shift+U'], group: 'edit', editorAction: true },
+	{ id: 'case-lower', labelKey: 'menu.lowerCase', chords: ['Mod+Shift+L'], group: 'edit', editorAction: true },
 	{
 		id: 'fmt-link',
 		labelKey: 'menu.link',
@@ -518,6 +522,18 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
 		group: 'window',
 		editorAction: true,
 	},
+];
+
+/**
+ * 대소문자 변환 명령과 그 이름. 편집기 오른쪽 클릭 메뉴와 macOS 편집 메뉴가 같은 목록을 쓴다.
+ * 단축키는 `SHORTCUTS`에 있는 대문자·소문자만 있다.
+ */
+export const CASE_ITEMS: readonly (readonly [string, TranslationKey])[] = [
+	['case-upper', 'menu.upperCase'],
+	['case-lower', 'menu.lowerCase'],
+	['case-title', 'menu.titleCase'],
+	['case-sentence', 'menu.sentenceCase'],
+	['case-invert', 'menu.invertCase'],
 ];
 
 /**

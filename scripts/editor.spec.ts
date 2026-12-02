@@ -142,4 +142,15 @@ describe('editor context menu (#261)', () => {
 
 		assert.deepEqual(calls, ['cutToClipboard', 'copyToClipboard', 'pasteFromClipboard']);
 	});
+
+	test('the case items run the editor commands the shortcuts run, in both editors', () => {
+		for (const source of [false, true]) {
+			const { pane, calls } = recordingPane();
+			const items = editorContextMenuItems(() => pane, 'en', 'windows', source);
+			for (const label of ['UPPERCASE', 'lowercase', 'Title Case', 'Sentence case', 'iNVERT cASE']) click(items, label);
+			assert.deepEqual(calls, ['case-upper', 'case-lower', 'case-title', 'case-sentence', 'case-invert'].map(id => `runEditorAction:${id}`));
+			assert.equal(items.find(item => item.label === 'UPPERCASE')?.shortcut, 'Ctrl+Shift+U');
+			assert.equal(items.find(item => item.label === 'Title Case')?.shortcut, undefined);
+		}
+	});
 });

@@ -2,7 +2,7 @@ import type { Resource } from '@tauri-apps/api/core';
 import { CheckMenuItem, Menu, MenuItem, Submenu, type PredefinedMenuItemOptions } from '@tauri-apps/api/menu';
 
 import { t, type LanguageCode } from './i18n.js';
-import { SHORTCUTS } from './shortcuts.js';
+import { CASE_ITEMS, SHORTCUTS } from './shortcuts.js';
 import type { ViewMode } from './titlebarToolbar.js';
 import type { ViewerCommand } from './viewerKeymap.js';
 
@@ -183,6 +183,14 @@ export function buildMenuModel(state: MenuState): MenuNode[] {
 						format(t('menu.link', lang), 'fmt-link'),
 						format(t('menu.insertTable', lang), 'insert-table-simple'),
 					],
+				},
+				{
+					kind: 'submenu',
+					text: t('menu.convertCase', lang),
+					// 대문자·소문자만 단축키가 있다. 나머지는 단축키 없이 메뉴에서만 고른다.
+					items: CASE_ITEMS.map(([id, key]) => SHORTCUTS.some((row) => row.id === id)
+						? format(t(key, lang), id)
+						: { kind: 'item', text: t(key, lang), action: { editor: id }, enabled: state.hasEditorPane }),
 				},
 			],
 		},

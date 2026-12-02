@@ -304,6 +304,12 @@ const en = {
         bold: 'Bold',
         italic: 'Italic',
         underline: 'Underline',
+        convertCase: 'Convert Case',
+        upperCase: 'UPPERCASE',
+        lowerCase: 'lowercase',
+        titleCase: 'Title Case',
+        sentenceCase: 'Sentence case',
+        invertCase: 'iNVERT cASE',
         strikethrough: 'Strikethrough',
         insertTable: 'Insert Table',
         insertTableRow: 'Insert Row Below',
@@ -550,7 +556,8 @@ export type TranslationKeyIn<Section extends string> = Suffix<TranslationKey, Se
 type PartialTable<T> = { [K in keyof T]?: T[K] extends string ? string : PartialTable<T[K]> };
 
 /** The labels of the editor's context menu (viewerContextMenu.ts `editorContextMenuItems`). */
-type EditorMenuLabel = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'commandPalette' | 'changeAllOccurrences';
+type EditorMenuLabel = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'commandPalette' | 'changeAllOccurrences'
+	| 'upperCase' | 'lowerCase' | 'titleCase' | 'sentenceCase' | 'invertCase';
 
 /**
  * The shape a locale file `satisfies`. A language may leave keys untranslated

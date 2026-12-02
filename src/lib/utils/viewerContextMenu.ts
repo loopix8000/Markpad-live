@@ -1,7 +1,7 @@
 import type { ContextMenuItem } from '../components/ContextMenu.svelte';
 import { t, type LanguageCode } from './i18n.js';
 import { normalizeAssetPath } from './exportHtml.js';
-import { formatChord, modifierFor } from './shortcuts.js';
+import { CASE_ITEMS, formatChord, modifierFor, shortcutLabel } from './shortcuts.js';
 
 /**
  * Which menu a right-click opens: none while a dialog is up or outside the app
@@ -57,6 +57,13 @@ export function editorContextMenuItems(
 		{ label: t('menu.copy', language), onClick: () => pane()?.copyToClipboard() },
 		{ label: t('menu.paste', language), onClick: () => pane()?.pasteFromClipboard() },
 		{ label: t('menu.selectAll', language), onClick: () => pane()?.selectAll() },
+		// 대소문자 변환은 메뉴가 하위 메뉴를 그리지 않아 다섯 가지를 그대로 늘어놓는다. 원문 편집에서도 쓴다.
+		{ separator: true },
+		...CASE_ITEMS.map(([id, key]) => ({
+			label: t(key, language),
+			shortcut: shortcutLabel(id, modifier),
+			onClick: () => pane()?.runEditorAction(id),
+		})),
 		...(source ? [] : [{ separator: true },
 		{ label: t('menu.commandPalette', language), shortcut: chord('Mod+P'), onClick: () => pane()?.runEditorAction('command-palette') },
 		{ label: t('menu.markdownSource',language), onClick: () => pane()?.runEditorAction('edit-source') }]),

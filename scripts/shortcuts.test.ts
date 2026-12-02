@@ -787,7 +787,8 @@ describe('macOS app menu', () => {
 			const formatting = flatten(buildMenuModel({ ...base, hasEditorPane })).filter(
 				(node) => node.kind === 'item' && 'editor' in node.action,
 			);
-			assert.equal(formatting.length, 15);
+			// 서식 15개와 대소문자 변환 5개.
+			assert.equal(formatting.length, 20);
 			assert.ok(formatting.every((node) => node.kind === 'item' && node.enabled === hasEditorPane));
 		}
 	});

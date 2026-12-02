@@ -8,7 +8,8 @@ import { findRanges, MAX_FIND_MATCHES, replaceAllFind } from '../src/lib/live/fi
 import { platformOf } from '../src/lib/utils/platform.js';
 import { chordsFor, SHORTCUTS } from '../src/lib/utils/shortcuts.js';
 import { retainLiveEditors } from '../src/lib/live/tabs.js';
-import { CARET_BLINK_MS, ColumnSelection, documentLines } from '../src/lib/live/column.js';
+import { CARET_BLINK_MS, cellMetrics, ColumnSelection, columnSelection, documentLines } from '../src/lib/live/column.js';
+import { convertCase } from '../src/lib/live/textCase.js';
 import { countCharacters } from '../src/lib/utils/wordCount.js';
 
 const open: LiveEditor[] = [];
@@ -712,5 +713,78 @@ describe('column selection', () => {
 		e.insert('y');
 		assert.equal(e.source.text, 'ab\ncd');
 		assert.equal(e.selectedMarkdown(), 'a\nc');
+	});
+});
+
+// 대소문자 변환. Notepad++의 대문자·소문자·단어 첫 글자·문장 첫 글자·반전과 같다.
+describe('text case', () => {
+	test('each mode converts the text the way its name says', () => {
+		const text = "hello WORLD. it's 3 o'clock! 한글 straße";
+		assert.deepEqual(convertCase([text], 'upper'), ["HELLO WORLD. IT'S 3 O'CLOCK! 한글 STRASSE"]);
+		assert.deepEqual(convertCase([text], 'lower'), ["hello world. it's 3 o'clock! 한글 straße"]);
+		assert.deepEqual(convertCase([text], 'title'), ["Hello World. It's 3 O'clock! 한글 Straße"]);
+		assert.deepEqual(convertCase([text], 'sentence'), ["Hello world. It's 3 o'clock! 한글 straße"]);
+		assert.deepEqual(convertCase([text], 'invert'), ["HELLO world. IT'S 3 O'CLOCK! 한글 STRASSE"]);
+		// 줄이 바뀌면 새 문장이다.
+		assert.deepEqual(convertCase(['first LINE\nsecond line'], 'sentence'), ['First line\nSecond line']);
+	});
+
+	test('words and sentences continue across pieces, so formatting boundaries do not restart them', () => {
+		assert.deepEqual(convertCase(['he', 'LLO wo', 'rld'], 'title'), ['He', 'llo Wo', 'rld']);
+		assert.deepEqual(convertCase(['ONE. ', 'TWO'], 'sentence'), ['One. ', 'Two']);
+	});
+
+	test('the live editor converts the selection and keeps its formatting and selection', async () => {
+		const e = await edit('case-live', '**hello** world\n\nsecond PARAGRAPH');
+		e.action('selectAll');
+		e.action('case-title');
+		assert.equal(e.source.text, '**Hello** World\n\nSecond Paragraph');
+		e.action('case-sentence');
+		assert.equal(e.source.text, '**Hello** world\n\nSecond paragraph');
+		const { from, to } = e.view.state.selection;
+		assert.equal(e.view.state.doc.textBetween(from, to, '\n'), 'Hello world\nSecond paragraph');
+		e.view.dispatch(e.view.state.tr.setSelection(TextSelection.create(e.view.state.doc, 1, 3)));
+		e.action('case-invert');
+		assert.equal(e.source.text, '**hEllo** world\n\nSecond paragraph');
+	});
+
+	test('Ctrl+Shift+U and Ctrl+Shift+L convert the selection in the source editor too', async () => {
+		const e = await edit('case-keys', 'Mixed Case text', true);
+		e.select(1, 6);
+		const press = (key: string, keyCode: number) => {
+			const event = new KeyboardEvent('keydown', { key, keyCode, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+			e.view.dom.dispatchEvent(event);
+			assert.ok(event.defaultPrevented);
+		};
+		press('U', 85);
+		assert.equal(e.source.text, 'MIXED Case text');
+		e.select(7, 16);
+		press('L', 76);
+		assert.equal(e.source.text, 'MIXED case text');
+		// 한 번의 실행 취소로 한 번의 변환이 되돌아간다.
+		e.action('undo');
+		assert.equal(e.source.text, 'MIXED Case text');
+	});
+
+	test('a column selection converts each row on its own', async () => {
+		const e = await edit('case-column', 'ab cd\nef gh', true);
+		const lines = documentLines(e.view.state.doc);
+		e.view.dispatch(e.view.state.tr.setSelection(columnSelection(e.view.state.doc, cellMetrics, { line: 0, x: 0 }, { line: 1, x: 4 })));
+		e.action('case-sentence');
+		assert.equal(e.source.text, 'Ab cd\nEf gh');
+		e.action('case-upper');
+		assert.equal(e.source.text, 'AB Cd\nEF Gh');
+		assert.ok(lines.length === 2);
+	});
+
+	test('nothing changes without a selection or in a read-only document', async () => {
+		const e = await edit('case-none', 'keep me');
+		e.select(2);
+		e.action('case-upper');
+		assert.equal(e.source.text, 'keep me');
+		e.host!.editable = () => false;
+		e.action('selectAll');
+		e.action('case-upper');
+		assert.equal(e.source.text, 'keep me');
 	});
 });
