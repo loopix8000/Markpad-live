@@ -19,6 +19,7 @@ import { frontmatter, math, protectSource, sourceBlock, SourceDocument } from '.
 import { selectInlineCode } from './markRange.js';
 import { findPlugin, findStatus, isReplaceKey, refreshFind, replaceAllFind, replaceFind, stepFind, type FindQuery, type FindStatus } from './find.js';
 import { trackLiveTab } from './tabs.js';
+import { columnCopy, columnKeyDown, columnMouseDown, columnPaste, columnPlugin, columnTextInput, ColumnSelection, domMetrics, replaceColumns, type ColumnOptions } from './column.js';
 import { markdownPlainText } from '../utils/wordCount.js';
 
 type Host = {
@@ -97,6 +98,11 @@ export class LiveEditor {
 	private literal?: boolean;
 	private path = '';
 	private findQuery: FindQuery = { text: '', caseSensitive: false, wholeWord: false };
+	private readonly column: ColumnOptions = {
+		metrics: view => domMetrics(view),
+		editable: () => !!this.host?.editable(),
+		platform: () => this.host?.platform?.() ?? 'windows',
+	};
 
 	constructor(private readonly surface: Surface, private readonly group: TabEditors) {}
 
@@ -196,6 +202,7 @@ export class LiveEditor {
 					this.insert(text);
 					return true;
 				},
+				handleTextInput: (view, _from, _to, text) => columnTextInput(view, text, this.column),
 				clipboardTextSerializer: () => this.selectedMarkdown(),
 				handleDoubleClickOn: (_view, _pos, node, nodePos) => {
 					if (node.type.name !== 'image') return false;
@@ -207,7 +214,15 @@ export class LiveEditor {
 				// ProseMirror는 두 번째 mousedown에서 단어를 먼저 선택하고 이 처리기는 mouseup에서야 부르므로,
 				// mousedown에서도 ProseMirror의 단어 선택 직후(같은 이벤트 안, 화면을 그리기 전)에 덮어쓴다.
 				handleDOMEvents: {
+					// 열 선택의 키는 조합 입력 시작(229)까지 다른 처리보다 먼저 받는다.
+					// handleKeyDown은 읽기 전용일 때 불리지 않으므로, 고르고 복사만 하는 경우를 위해 DOM 이벤트로 받는다.
+					keydown: (view, event) => {
+						if (!columnKeyDown(view, event, this.column)) return false;
+						event.preventDefault();
+						return true;
+					},
 					mousedown: (view, event) => {
+						if (columnMouseDown(view, event, this.column)) return true;
 						if (event.detail !== 2 || event.button !== 0) return false;
 						const target = event.target;
 						const pos = view.posAtCoords({ left: event.clientX, top: event.clientY });
@@ -227,7 +242,7 @@ export class LiveEditor {
 				.use(commonmark.filter(p => p !== syncHeadingIdPlugin && p !== createCodeBlockInputRule))
 				.use(editableFenceSchema).use(openCodeFence).use(sourceBlock).use(gfm).use(images).use(tasks);
 		}
-		await this.milk.use(history).use($prose(() => findPlugin(() => this.findQuery))).create();
+		await this.milk.use(history).use($prose(() => findPlugin(() => this.findQuery))).use($prose(() => columnPlugin(this.column))).create();
 		this.view = this.ctx.get(editorViewCtx);
 		this.view.setProps({
 			dispatchTransaction: tr => {
@@ -310,6 +325,7 @@ export class LiveEditor {
 		const { selection, doc } = this.view.state;
 		if (selection.empty) return '';
 		if (selection instanceof AllSelection) return this.source.text;
+		if (selection instanceof ColumnSelection) return columnCopy(selection);
 		if (selection.$from.sameParent(selection.$to) && selection.$from.parent.type.spec.code)
 			return doc.textBetween(selection.from, selection.to);
 		// 인라인 코드 안의 글자만 고른 경우 백틱이나 감싼 목록 표시 없이 그 글자만 복사한다.
@@ -332,12 +348,22 @@ export class LiveEditor {
 		if (!range) return '';
 		return this.ctx.get(serializerCtx)(doc.cut(range.$from.pos, range.$to.pos)).replace(/\n$/, '');
 	}
+	/** 지금 선택이 열 선택(Alt+끌기)인지. */
+	columnSelected(): boolean {
+		return this.view.state.selection instanceof ColumnSelection;
+	}
+	/** 열 선택에서 고른 글자를 줄마다 지운다. */
+	deleteColumns() {
+		const tr = replaceColumns(this.view.state, domMetrics(this.view), '');
+		if (tr) this.view.dispatch(tr);
+	}
 	/** 글자 수를 셀 본문. 원문 편집에서도 같은 수가 나오도록 화면의 문서 대신 Markdown을 해석한다. */
 	plainText(markdown: string): string {
 		return markdownPlainText(this.ctx.get(remarkCtx).parse(markdown));
 	}
 	insert(text: string) {
 		if (!this.host?.editable()) return;
+		if (columnPaste(this.view, domMetrics(this.view), text)) return;
 		const { selection } = this.view.state;
 		const tr = closeHistory(this.view.state.tr);
 		if (this.literal || selection.$from.parent.type.spec.code) this.view.dispatch(tr.insertText(text).scrollIntoView());

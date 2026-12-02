@@ -231,7 +231,7 @@
 			const text = await clipboardMarkdown(dest,settings.imageDirectory,settings.macosImageScaling);
 			if (!text || !instance.host || !writable() || state !== instance.view.state) return;
 			instance.view.focus();
-			if (!sourceMode && language === 'markdown' && !state.selection.empty && /^https?:\/\/\S+$/i.test(text) && !state.selection.$from.parent.type.spec.code)
+			if (!sourceMode && language === 'markdown' && !state.selection.empty && state.selection.ranges.length === 1 && /^https?:\/\/\S+$/i.test(text) && !state.selection.$from.parent.type.spec.code)
 				instance.view.dispatch(state.tr.addMark(state.selection.from,state.selection.to,state.schema.marks.link.create({href:text})));
 			else instance.insert(text);
 		} catch (reason) { onerror(String(reason)); }
@@ -453,6 +453,11 @@
 	.source-body :global(.ProseMirror) { min-height: max(65vh, 6em); }
 	.source-body.nowrap :global(pre.source-block) { white-space: pre; }
 	.live-body :global(.selectedCell) { background: var(--color-accent-subtle); }
+	/* 열 선택(Alt+끌기). 브라우저 선택 대신 줄마다 칠하고 커서를 그린다. 표시는 글자 자리를 차지하지 않는다. */
+	.live-body :global(.column-selected) { background: var(--color-accent-subtle, rgba(67, 138, 243, 0.25)); }
+	.live-body :global(.column-marker) { position: relative; display: inline-block; width: 0; height: 1.2em; vertical-align: text-bottom; pointer-events: none; }
+	.live-body :global(.column-fill) { position: absolute; top: 0; bottom: 0; background: var(--color-accent-subtle, rgba(67, 138, 243, 0.25)); }
+	.live-body :global(.column-caret) { position: absolute; top: 0; bottom: 0; margin-left: -1px; border-left: 2px solid var(--color-accent-fg); }
 	.live-status { display: flex; flex: none; align-items: center; gap: 1em; padding: 4px 12px; color: var(--color-fg-muted); background: var(--color-canvas-subtle); font-size: 12px; }
 	/*
 	 * 찾기 창은 본문 오른쪽 위에 떠 있다. 높이 0인 기준점을 본문 앞에 두어 편집기 도구 막대 바로 아래에 붙인다.

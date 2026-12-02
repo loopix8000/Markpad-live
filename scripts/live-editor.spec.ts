@@ -8,6 +8,7 @@ import { findRanges, MAX_FIND_MATCHES, replaceAllFind } from '../src/lib/live/fi
 import { platformOf } from '../src/lib/utils/platform.js';
 import { chordsFor, SHORTCUTS } from '../src/lib/utils/shortcuts.js';
 import { retainLiveEditors } from '../src/lib/live/tabs.js';
+import { CARET_BLINK_MS, ColumnSelection, documentLines } from '../src/lib/live/column.js';
 import { countCharacters } from '../src/lib/utils/wordCount.js';
 
 const open: LiveEditor[] = [];
@@ -499,4 +500,217 @@ test('the character count reads the Markdown as text, the same in the live and s
 	const expected = countCharacters('제목굵은 글과 링크 코드');
 	assert.deepEqual(countCharacters(live.plainText(markdown)), expected);
 	assert.deepEqual(countCharacters(source.plainText(markdown)), expected);
+});
+
+// Notepad++의 Alt 선택(열 선택). jsdom은 글꼴을 잴 수 없어 고정폭 칸 수로 재므로, 한글은 두 칸이다.
+describe('column selection', () => {
+	function press(e: LiveEditor, key: string, init: KeyboardEventInit = {}) {
+		const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+		e.view.dom.dispatchEvent(event);
+		return event.defaultPrevented;
+	}
+	function extend(e: LiveEditor, key: string, times = 1) {
+		for (let i = 0; i < times; i++) assert.ok(press(e, key, { altKey: true, shiftKey: true }));
+	}
+	function type(e: LiveEditor, text: string) {
+		const { view } = e;
+		const { from, to } = view.state.selection;
+		assert.ok(view.someProp('handleTextInput', f => f(view, from, to, text, () => view.state.tr.insertText(text))));
+	}
+	/** 줄 번호(0부터)와 줄 안의 위치로 커서를 둔다. */
+	function caret(e: LiveEditor, line: number, offset: number) {
+		e.select(documentLines(e.view.state.doc)[line].from + offset);
+	}
+	function column(e: LiveEditor) {
+		const { selection } = e.view.state;
+		assert.ok(selection instanceof ColumnSelection);
+		return selection;
+	}
+
+	test('Alt+Shift+arrows grow a rectangle from the caret and copy joins its rows with line breaks', async () => {
+		const e = await edit('column-keys', 'abcd\nefgh\nij\nklmn', true);
+		caret(e, 0, 1);
+		extend(e, 'ArrowRight', 2);
+		extend(e, 'ArrowDown', 3);
+		assert.equal(column(e).ranges.length, 4);
+		// 짧은 줄은 줄 끝까지만 고른다.
+		assert.equal(e.selectedMarkdown(), 'bc\nfg\nj\nlm');
+		assert.equal(e.view.dom.querySelectorAll('.column-selected').length, 4);
+		assert.equal(e.view.dom.querySelectorAll('.column-caret').length, 4);
+		extend(e, 'ArrowUp');
+		extend(e, 'ArrowLeft');
+		assert.equal(e.selectedMarkdown(), 'b\nf\nj');
+		assert.ok(press(e, 'Escape'));
+		assert.ok(e.view.state.selection instanceof TextSelection);
+	});
+
+	test('typing goes into every row and pads rows that end before the column with spaces', async () => {
+		const e = await edit('column-type', 'abcd\ne\nfghi', true);
+		caret(e, 0, 3);
+		extend(e, 'ArrowDown', 2);
+		type(e, 'X');
+		type(e, 'Y');
+		assert.equal(e.source.text, 'abcXYd\ne  XY\nfghXYi');
+		assert.deepEqual(column(e).ranges.map(r => r.$from.pos - documentLines(e.view.state.doc)[0].from), [5, 12, 18]);
+	});
+
+	test('typing over a rectangle replaces only the chosen text in each row', async () => {
+		const e = await edit('column-replace', 'a1b\na2b\na3b', true);
+		caret(e, 0, 1);
+		extend(e, 'ArrowRight');
+		extend(e, 'ArrowDown', 2);
+		type(e, '-');
+		assert.equal(e.source.text, 'a-b\na-b\na-b');
+	});
+
+	test('Backspace and Delete remove one character per row without joining lines', async () => {
+		const e = await edit('column-delete', 'abc\nd\nefg', true);
+		caret(e, 0, 1);
+		extend(e, 'ArrowDown', 2);
+		assert.ok(press(e, 'Backspace'));
+		assert.equal(e.source.text, 'bc\n\nfg');
+		assert.ok(press(e, 'Backspace'));
+		assert.equal(e.source.text, 'bc\n\nfg');
+		assert.ok(press(e, 'Delete'));
+		assert.equal(e.source.text, 'c\n\ng');
+	});
+
+	test('a column counts Hangul as two cells so it lines up with Latin text', async () => {
+		const e = await edit('column-wide', '가나다\nabcdef', true);
+		caret(e, 0, 1);
+		extend(e, 'ArrowDown');
+		extend(e, 'ArrowRight', 2);
+		assert.equal(e.selectedMarkdown(), '나\ncd');
+	});
+
+	test('cut removes the rectangle and pasting the copied column at a caret puts one row on each line', async () => {
+		const e = await edit('column-cut', 'a1b\na2b\na3b', true);
+		caret(e, 0, 1);
+		extend(e, 'ArrowRight');
+		extend(e, 'ArrowDown', 2);
+		const write = vi.spyOn(commands, 'clipboardWriteText').mockResolvedValue(null);
+		await writeSelection(e, true);
+		assert.deepEqual(write.mock.calls, [['1\n2\n3']]);
+		assert.equal(e.source.text, 'ab\nab\nab');
+		caret(e, 0, 2);
+		e.insert('1\r\n2\r\n3');
+		assert.equal(e.source.text, 'ab1\nab2\nab3');
+		// 열에서 복사하지 않은 여러 줄 글은 평소처럼 붙인다.
+		caret(e, 2, 3);
+		e.insert('x\ny');
+		assert.equal(e.source.text, 'ab1\nab2\nab3x\ny');
+	});
+
+	test('pasting into a column spreads lines over the rows, or repeats a single line in each', async () => {
+		const e = await edit('column-paste', 'a\nb\nc', true);
+		caret(e, 0, 1);
+		extend(e, 'ArrowDown', 2);
+		e.insert('1\n2\n3\n');
+		assert.equal(e.source.text, 'a1\nb2\nc3');
+		e.insert('!');
+		assert.equal(e.source.text, 'a1!\nb2!\nc3!');
+	});
+
+	test('a column block pasted past the last line adds lines to the source', async () => {
+		const e = await edit('column-grow', 'ab\ncd', true);
+		caret(e, 0, 0);
+		extend(e, 'ArrowDown');
+		extend(e, 'ArrowRight');
+		vi.spyOn(commands, 'clipboardWriteText').mockResolvedValue(null);
+		await writeSelection(e, false);
+		caret(e, 1, 2);
+		e.insert('a\nc');
+		assert.equal(e.source.text, 'ab\ncda\n  c');
+	});
+
+	test('IME text composed on the caret row is repeated on the other rows when composition ends', async () => {
+		const e = await edit('column-ime', 'ab\ncd\ne', true);
+		caret(e, 0, 1);
+		extend(e, 'ArrowDown', 2);
+		press(e, 'Process', { keyCode: 229 });
+		// 조합은 커서 하나에서 한다.
+		assert.ok(e.view.state.selection instanceof TextSelection);
+		assert.equal(e.source.text, 'ab\ncd\ne');
+		e.view.dispatch(e.view.state.tr.insertText('한'));
+		assert.equal(e.source.text, 'ab\ncd\ne한');
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(e.source.text, 'a한b\nc한d\ne한');
+		assert.equal(column(e).ranges.length, 3);
+		type(e, '!');
+		assert.equal(e.source.text, 'a한!b\nc한!d\ne한!');
+	});
+
+	test('rows in the live editor are its paragraphs and code lines', async () => {
+		const e = await edit('column-live', 'one\n\ntwo\n\n```\nthree\nfour\n```');
+		caret(e, 0, 0);
+		extend(e, 'ArrowDown', 3);
+		type(e, 'x ');
+		assert.equal(e.source.text, 'x one\n\nx two\n\n```\nx three\nx four\n```');
+	});
+
+	test('Alt+drag selects a rectangle and a plain Alt+click leaves an ordinary caret', async () => {
+		const e = await edit('column-mouse', 'abcd\nefgh\nijkl', true);
+		const lines = documentLines(e.view.state.doc);
+		// jsdom에는 배치가 없다. 줄 하나를 10px로 두고 가로 위치는 칸 수로 쓴다.
+		vi.spyOn(e.view.dom, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 1000));
+		vi.spyOn(e.view, 'posAtCoords').mockImplementation(({ top }) => ({ pos: lines[Math.max(0, Math.min(2, Math.floor(top / 10)))].from, inside: -1, affinity: 0 }));
+		const mouse = (type: string, x: number, y: number, target: EventTarget = e.view.dom) =>
+			target.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, altKey: true, button: 0, bubbles: true, cancelable: true }));
+		mouse('mousedown', 1, 5);
+		mouse('mousemove', 3, 25, window);
+		mouse('mouseup', 3, 25, window);
+		assert.equal(e.selectedMarkdown(), 'bc\nfg\njk');
+		mouse('mousedown', 2, 15);
+		mouse('mouseup', 2, 15, window);
+		assert.ok(e.view.state.selection instanceof TextSelection);
+		assert.equal(e.view.state.selection.head, lines[1].from + 2);
+	});
+
+	// 커서마다 CSS 애니메이션을 두었을 때는 입력으로 다시 그린 줄과 그대로 둔 줄의 깜빡임 박자가 어긋났다.
+	test('every row caret blinks together and stays lit right after typing', async () => {
+		const e = await edit('column-blink', 'abc\ndef\nghi', true);
+		// 포커스를 흉내 내면 ProseMirror가 jsdom에 없는 배치를 재므로, 타이머를 돌리는 동안에만 포커스가 있다고 답한다.
+		let focused = false;
+		vi.spyOn(e.view, 'hasFocus').mockImplementation(() => focused);
+		const wait = (ms: number, focus = true) => {
+			focused = focus;
+			vi.advanceTimersByTime(ms);
+			focused = false;
+		};
+		vi.useFakeTimers();
+		try {
+			const lit = () => Array.from(e.view.dom.querySelectorAll<HTMLElement>('.column-caret'), c => c.style.visibility !== 'hidden');
+			caret(e, 0, 1);
+			extend(e, 'ArrowDown', 2);
+			assert.deepEqual(lit(), [true, true, true]);
+			wait(CARET_BLINK_MS);
+			assert.deepEqual(lit(), [false, false, false]);
+			type(e, 'x');
+			assert.deepEqual(lit(), [true, true, true]);
+			wait(CARET_BLINK_MS - 1);
+			assert.deepEqual(lit(), [true, true, true]);
+			wait(1);
+			assert.deepEqual(lit(), [false, false, false]);
+			wait(CARET_BLINK_MS);
+			assert.deepEqual(lit(), [true, true, true]);
+			// 포커스가 없으면 깜빡이지 않고 켜 둔다.
+			wait(CARET_BLINK_MS * 3, false);
+			assert.deepEqual(lit(), [true, true, true]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	test('a read-only document can be column-selected and copied but not changed', async () => {
+		const e = await edit('column-readonly', 'ab\ncd', true);
+		e.host!.editable = () => false;
+		caret(e, 0, 0);
+		extend(e, 'ArrowDown');
+		extend(e, 'ArrowRight');
+		type(e, 'x');
+		press(e, 'Backspace');
+		e.insert('y');
+		assert.equal(e.source.text, 'ab\ncd');
+		assert.equal(e.selectedMarkdown(), 'a\nc');
+	});
 });

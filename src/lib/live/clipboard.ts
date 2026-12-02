@@ -6,6 +6,14 @@ import type { LiveEditor } from './editor.js';
 export async function writeSelection(editor: LiveEditor, cut: boolean) {
 	const state = editor.view.state;
 	const { selection, doc } = state;
+	if (editor.columnSelected()) {
+		// 열 선택은 줄마다 고른 글자를 줄바꿈으로 이어 복사하고, 잘라 내기는 그 글자만 지운다.
+		const text = editor.selectedMarkdown();
+		if (!text) return;
+		await commands.clipboardWriteText(text);
+		if (cut && editor.host?.editable() && state === editor.view.state) editor.deleteColumns();
+		return;
+	}
 	let { from, to } = selection;
 	let text = editor.selectedMarkdown();
 	if (selection.empty && selection.$from.parent.isTextblock) {
