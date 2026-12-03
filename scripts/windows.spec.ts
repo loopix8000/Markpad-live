@@ -1247,7 +1247,6 @@ describe('window organization', () => {
 		tabManager.addTab('/notes/a.md', '# A document');
 		const view = mounted(TitleBar, {
 			isFocused: true,
-			isScrolled: false,
 			currentFile: '/notes/a.md',
 			liveMode: false,
 			windowTitle: 'a.md',
@@ -1358,7 +1357,6 @@ describe('the maximize button follows the window state', () => {
 			target,
 			props: {
 				isFocused: true,
-				isScrolled: false,
 				currentFile: '',
 				liveMode: false,
 				windowTitle: '',

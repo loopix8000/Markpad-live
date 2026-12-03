@@ -329,8 +329,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	let isMarkdown = $derived(currentFile === '' || hasMarkdownLinkExtension(currentFile));
 	let editorLanguage = $derived(editorLanguageFor(currentFile));
 	let htmlContent = $derived(tabManager.activeTab?.content ?? '');
-	let scrollTop = $derived(tabManager.activeTab?.scrollTop ?? 0);
-	let isScrolled = $derived(scrollTop > 0);
 	let windowTitle = $derived(tabManager.activeTab?.title ?? 'Markpad Live');
 	let isScrollSynced = $derived(tabManager.activeTab?.isScrollSynced ?? false);
 	let canGoBackInFileHistory = $derived(tabManager.activeTabId ? tabManager.canGoBack(tabManager.activeTabId) : false);
@@ -2778,7 +2776,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	<TitleBar
 		bind:this={titleBar}
 		{isFocused}
-		isScrolled={false}
 		currentFile={''}
 		{liveMode}
 		windowTitle="Markpad Live"
@@ -2818,7 +2815,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	<TitleBar
 		bind:this={titleBar}
 		{isFocused}
-		{isScrolled}
 		{currentFile}
 		{liveMode}
 		{windowTitle}

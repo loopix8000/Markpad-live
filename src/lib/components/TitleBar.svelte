@@ -20,7 +20,6 @@
 
 	let {
 		isFocused,
-		isScrolled,
 		currentFile,
 		liveMode,
 
@@ -62,7 +61,6 @@
 		onfind,
 	} = $props<{
 		isFocused: boolean;
-		isScrolled: boolean;
 		currentFile: string;
 		liveMode: boolean;
 
@@ -288,7 +286,7 @@
 
 <svelte:window bind:innerWidth />
 
-<div class="custom-title-bar {isScrolled ? 'scrolled' : ''} {!isMac ? 'windows' : ''} {isMac ? 'native-mac' : ''}" class:maximized={isMaximized}>
+<div class="custom-title-bar {!isMac ? 'windows' : ''} {isMac ? 'native-mac' : ''}" class:maximized={isMaximized}>
 	{#if !isMac && !isWin11}
 		<div class="window-top-border"></div>
 	{/if}
@@ -1037,8 +1035,7 @@
 		right: 0;
 		z-index: 9999;
 		font-family: var(--win-font);
-		border-bottom: 1px solid transparent;
-		transition: border-color 0.2s;
+		border-bottom: 1px solid var(--color-border-muted);
 	}
 
 	.window-top-border {
@@ -1050,10 +1047,6 @@
 		background-color: var(--color-window-border-top);
 		z-index: 10002;
 		pointer-events: none;
-	}
-
-	.custom-title-bar.scrolled {
-		border-bottom-color: var(--color-border-muted);
 	}
 
 	.tab-area {

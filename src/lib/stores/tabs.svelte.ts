@@ -162,8 +162,7 @@ export interface Tab {
 	 * #420 added `anchorLine` to fix.
 	 *
 	 * `scrollTop` is raw pixels in the preview container, exact only while that
-	 * DOM is still that size. It also drives `isScrolled` (the title bar
-	 * shadow), which is why a programmatic scroll updates it and nothing else.
+	 * DOM is still that size. A programmatic scroll updates it and nothing else.
 	 *
 	 * They are not three views of one value. Each writer updates a different
 	 * subset — a user scroll of the preview writes all three, a programmatic
