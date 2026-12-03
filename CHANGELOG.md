@@ -2,6 +2,11 @@
 
 Each release's notes are taken from its section here. Add a section for the new version before running the Build and Release workflow.
 
+## 0.1.8
+
+- A divider now always separates the tab bar from the editor toolbar and the document, instead of appearing only once the preview was scrolled.
+- Tooltips near the edge of the window, such as the one on the editor toolbar's hide button, stay fully inside the window instead of being cut off.
+
 ## 0.1.7
 
 - Column selection, as in Notepad++. Hold **Alt** and drag, or press **Alt+Shift+Arrow** keys (Windows and Linux), to select the same columns across several lines. Typing, Backspace, Delete and paste then apply to every line, and short lines are padded with spaces. Copying a column and pasting it at a caret puts each line of the column on its own line.
