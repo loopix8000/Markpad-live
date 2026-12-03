@@ -9,6 +9,7 @@ import { splitRatioAfterDrag,splitRatioAfterKey,splitRatioAfterMove } from '../s
 import { activeTocIdForLine,sourceLineOf,type TocLineEntry } from '../src/lib/utils/tocFollow.js';
 import { isTocOverhanging,isTocOverPreview } from '../src/lib/utils/tocOverlay.ts';
 import { FOLD_TRANSITION_MS } from '../src/lib/utils/foldLayout.js';
+import { tooltipShift } from '../src/lib/utils/tooltipFit.ts';
 import { readSource } from './sourceTree.js';
 
 describe('scroll sync section mapping', () => {
@@ -604,6 +605,28 @@ describe('outline follows the editor', () => {
 		const cutLine = asBufferLine(19 + coords.frontMatterLines);
 		assert.equal(activeTocIdForLine(OUTLINE, tabAnchorForEditorTopLine(coords, cutLine)), 'setup');
 		assert.equal(activeTocIdForLine(OUTLINE, coords.toRendererLine(cutLine)), 'intro');
+	});
+});
+
+describe('tooltip stays inside the window', () => {
+	// 편집기 툴바 접기 버튼은 창 오른쪽 끝에 붙어 있어, 버튼 가운데에 맞춘 툴팁의
+	// 오른쪽 절반이 창 밖으로 잘렸다.
+	test('a tooltip centred on a button at the right edge moves left until it fits', () => {
+		const shift = tooltipShift(1173, 110, 1195);
+		assert.equal(1173 + shift + 55, 1195 - 8);
+	});
+
+	test('a tooltip centred on a button at the left edge moves right until it fits', () => {
+		const shift = tooltipShift(20, 110, 1195);
+		assert.equal(20 + shift - 55, 8);
+	});
+
+	test('a tooltip with room on both sides stays centred on its button', () => {
+		assert.equal(tooltipShift(600, 110, 1195), 0);
+	});
+
+	test('a tooltip wider than the window sits in the middle of it', () => {
+		assert.equal(400 + tooltipShift(400, 1000, 900), 450);
 	});
 });
 

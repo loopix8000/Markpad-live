@@ -115,6 +115,7 @@ import { createTabMovers, createTransferOptions } from './sessions/windowTransfe
 import { createPaneSlider, planPaneSlide, type PanesShown } from './utils/paneSlide.js';
 import { viewerCommandTable } from './utils/viewerCommands.js';
 import { dismissesToc, nearTocEdge, tocAutoCollapses } from './utils/tocOverlay.js';
+import { tooltipShift } from './utils/tooltipFit.js';
 import { exportContextFrom, previewAppearanceFrom, previewLayout } from './utils/previewLayout.js';
 import { splitRatioAfterDrag, splitRatioAfterKey } from './utils/splitPanes.js';
 import { dispatchViewerKey, type KeyContext, type ViewerCommand } from './utils/viewerKeymap.js';
@@ -472,6 +473,17 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	});
 
 	let tooltip = $state({ show: false, text: '', shortcut: '', html: '', isFootnote: false, x: 0, y: 0, align: 'top' as 'top' | 'right' | 'left' | 'below' });
+	let tooltipEl = $state<HTMLDivElement>();
+	// 창 끝 버튼의 가운데 정렬 툴팁이 잘리지 않게 옮기는 거리. `left`는 버튼 사이를 미끄러지는
+	// 전환이 걸려 있으므로 이 값은 전환이 없는 margin-left로 준다. 숨길 때는 그대로 두어
+	// 사라지는 동안 자리가 튀지 않게 한다.
+	let tooltipShiftX = $state(0);
+	$effect(() => {
+		const { show, x, align, isFootnote } = tooltip;
+		void tooltip.text; void tooltip.shortcut;
+		if (!show || !tooltipEl) return;
+		tooltipShiftX = isFootnote || align === 'left' || align === 'right' ? 0 : tooltipShift(x, tooltipEl.offsetWidth, window.innerWidth);
+	});
 	const modalState = new ChoiceDialog();
 
 	let docContextMenu = $state<{
@@ -3296,7 +3308,8 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	<div 
 		class="tooltip align-{tooltip.align} {tooltip.show ? 'visible' : ''}" 
 		class:footnote-tooltip={tooltip.isFootnote} 
-		style="left: {tooltip.x}px; top: {tooltip.y}px;">
+		bind:this={tooltipEl}
+		style="left: {tooltip.x}px; top: {tooltip.y}px; margin-left: {tooltipShiftX}px;">
 		{#if tooltip.isFootnote}
 			{@html tooltip.html}
 		{:else}
