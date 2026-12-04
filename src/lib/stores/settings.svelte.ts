@@ -29,6 +29,7 @@ import {
 	getTitlebarToolbarReorderMove,
 	normalizeTitlebarToolbarHidden,
 	normalizeTitlebarToolbarOrder,
+	migrateLegacyTitlebarToolbarPlacement,
 	normalizeTitlebarToolbarPlacement,
 	type TitlebarToolbarPlacement,
 } from '../utils/titlebarToolbar.js';
@@ -295,6 +296,7 @@ const LEGACY_START_IN_EDITOR_KEY = 'editor.startInEditor';
 const LEGACY_PREVIEW_FULL_WIDTH_KEY = 'isFullWidth';
 const LEGACY_AUTO_SAVE_KEY = 'editor.autoSave';
 const LEGACY_CONFIRM_BEFORE_SAVE_KEY = 'editor.confirmBeforeSave';
+const LEGACY_TITLEBAR_PLACEMENT_KEY = 'titlebar.toolbarPlacement';
 
 function hasStorage(): boolean {
 	return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function';
@@ -1086,9 +1088,15 @@ export function createSettingsPersistence(): PersistedSetting<SettingsStore>[] {
 			load: (s, raw) => { s.titlebarToolbarHidden = normalizeTitlebarToolbarHidden(parseStoredStringList(raw)); },
 		},
 		{
-			key: 'titlebar.toolbarPlacement',
+			key: 'titlebar.buttonPlacement',
 			read: (s) => JSON.stringify(normalizeTitlebarToolbarPlacement(s.titlebarToolbarPlacement)),
-			load: (s, raw) => { s.titlebarToolbarPlacement = normalizeTitlebarToolbarPlacement(parseStoredRecord(raw)); },
+			// 옛 키는 읽기만 하고 쓰지 않는다. 기본 배치가 바뀌기 전의 키라서,
+			// 업그레이드 뒤 첫 실행에만 읽힌다. `migrateLegacyTitlebarToolbarPlacement` 참고.
+			load: (s, raw) => {
+				s.titlebarToolbarPlacement = raw === null
+					? migrateLegacyTitlebarToolbarPlacement(parseStoredRecord(readStoredKey(LEGACY_TITLEBAR_PLACEMENT_KEY)))
+					: normalizeTitlebarToolbarPlacement(parseStoredRecord(raw));
+			},
 		},
 		stringSetting('editor.font', (s) => s.editorFont, (s, v) => { s.editorFont = v; }),
 		numberSetting('editor.fontSize', EDITOR_FONT_SIZE_RANGE, (s) => s.editorFontSize, (s, v) => { s.editorFontSize = v; }),
@@ -1113,7 +1121,7 @@ export function createSettingsPersistence(): PersistedSetting<SettingsStore>[] {
 		{
 			key: 'editor.preZenState',
 			read: (s) => (s.preZenState ? JSON.stringify(s.preZenState) : null),
-			// Same two steps as `titlebar.toolbarPlacement`: parse to a record
+			// Same two steps as `titlebar.buttonPlacement`: parse to a record
 			// (unparseable, non-object and array all become `null` there), then
 			// validate the shape. Nothing here can throw, and nothing reaches the
 			// field that the field's type does not describe.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { DEFAULT_EDITOR_TOOLBAR_ORDER, getEditorToolbarAdjacentMove, getEditorToolbarReorderMove, getEditorToolbarTools, getVisibleEditorToolbarTools, normalizeEditorToolbarHidden, normalizeEditorToolbarOrder } from '../src/lib/utils/editorToolbar.js';
-import { DEFAULT_TITLEBAR_TOOLBAR_ORDER, getConfiguredTitlebarToolbarIds, getTitlebarToolbarActions, getTitlebarToolbarAdjacentMove, getTitlebarToolbarReorderMove, normalizeTitlebarToolbarHidden, normalizeTitlebarToolbarOrder, normalizeTitlebarToolbarPlacement, viewModeOf, visibleTitlebarActionIds } from '../src/lib/utils/titlebarToolbar.js';
+import { DEFAULT_TITLEBAR_TOOLBAR_ORDER, getConfiguredTitlebarToolbarIds, getTitlebarToolbarActions, getTitlebarToolbarAdjacentMove, getTitlebarToolbarReorderMove, normalizeTitlebarToolbarHidden, normalizeTitlebarToolbarOrder, normalizeTitlebarToolbarPlacement, migrateLegacyTitlebarToolbarPlacement, viewModeOf, visibleTitlebarActionIds } from '../src/lib/utils/titlebarToolbar.js';
 
 describe('editor toolbar', () => {
 	/**
@@ -148,6 +148,32 @@ describe('title bar toolbar', () => {
 		assert.equal(placement.settings, 'bar');
 		assert.equal(placement.fullWidth, 'bar');
 		assert.equal('unknown' in placement, false);
+	});
+
+	test('Reload from Disk and Auto-Reload sit in the More menu by default', () => {
+		const placement = normalizeTitlebarToolbarPlacement(null);
+		assert.equal(placement.reload, 'menu');
+		assert.equal(placement.live, 'menu');
+	});
+
+	// 0.1.9까지의 기본 배치는 두 버튼이 막대에 있었다. 저장된 배치는 전체가
+	// 한 값이라, 옛 기본값 그대로인지로만 사용자가 고른 배치와 구분한다.
+	test('a placement left at the old default moves both buttons to the More menu', () => {
+		const oldDefault = { ...normalizeTitlebarToolbarPlacement(null), reload: 'bar', live: 'bar', sync: 'bar' };
+		const migrated = migrateLegacyTitlebarToolbarPlacement(oldDefault);
+		assert.deepEqual(migrated, normalizeTitlebarToolbarPlacement(null));
+	});
+
+	test('a placement the user changed keeps both buttons where they were', () => {
+		const customized = { ...normalizeTitlebarToolbarPlacement(null), reload: 'bar', live: 'bar', theme: 'bar' };
+		const migrated = migrateLegacyTitlebarToolbarPlacement(customized);
+		assert.equal(migrated.reload, 'bar');
+		assert.equal(migrated.live, 'bar');
+		assert.equal(migrated.theme, 'bar');
+	});
+
+	test('no stored placement takes the current default', () => {
+		assert.deepEqual(migrateLegacyTitlebarToolbarPlacement(null), normalizeTitlebarToolbarPlacement(null));
 	});
 
 	test('getConfiguredTitlebarToolbarIds applies context, order, hidden ids, and placement', () => {

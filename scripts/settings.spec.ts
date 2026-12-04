@@ -6,6 +6,7 @@ import { afterAll,describe,onTestFinished,test } from 'vitest';
 import { getSupportedLanguages,type TranslationKey } from '../src/lib/utils/i18n.js';
 import { translations } from './allTranslations.js';
 import { readSource } from './sourceTree.js';
+import { DEFAULT_TITLEBAR_TOOLBAR_PLACEMENT } from '../src/lib/utils/titlebarToolbar.js';
 
 // Plain TypeScript, no runes: safe to import statically, unlike the store below.
 describe('settings persistence', async () => {
@@ -727,6 +728,26 @@ describe('settings persistence', async () => {
 		for (const [legacyKey, value] of Object.entries(legacy)) {
 			assert.equal(localStorage.getItem(legacyKey), value, `${legacyKey} is left for a rollback`);
 		}
+	});
+
+	// 기본 배치가 바뀌면서 저장 키도 바뀌었다. 옛 키는 업그레이드 뒤 첫 실행에만
+	// 읽히고, 새 키가 생긴 뒤에는 사용자가 옛 기본값과 같은 배치를 다시 골라도
+	// 바뀌지 않는다.
+	test('the title bar placement reads its old key once and writes only its new one', () => {
+		const oldDefault = { ...DEFAULT_TITLEBAR_TOOLBAR_PLACEMENT, reload: 'bar', live: 'bar' };
+		resetStorage({ 'titlebar.toolbarPlacement': JSON.stringify(oldDefault) });
+		const store = createStore();
+		assert.equal(store.titlebarToolbarPlacement.reload, 'menu', 'an untouched install gets the new default');
+		assert.equal(store.titlebarToolbarPlacement.live, 'menu');
+
+		store.setTitlebarToolbarActionPlacement('reload', 'bar');
+		store.setTitlebarToolbarActionPlacement('live', 'bar');
+		flushSync();
+		assert.equal(localStorage.getItem('titlebar.toolbarPlacement'), JSON.stringify(oldDefault), 'the old key is left for a rollback');
+
+		const reopened = createStore();
+		assert.equal(reopened.titlebarToolbarPlacement.reload, 'bar', 'a choice made after the upgrade is kept');
+		assert.equal(reopened.titlebarToolbarPlacement.live, 'bar');
 	});
 
 	/*

@@ -26,10 +26,10 @@ const TITLEBAR_TOOLBAR_ACTIONS: TitlebarToolbarAction[] = [
 	{ id: 'home', labelKey: 'menu.home', fallbackName: 'Home', sample: 'H', defaultPlacement: 'bar' },
 	{ id: 'back', labelKey: 'menu.back', fallbackName: 'Back', sample: '<', defaultPlacement: 'bar' },
 	{ id: 'forward', labelKey: 'menu.forward', fallbackName: 'Forward', sample: '>', defaultPlacement: 'bar' },
-	{ id: 'reload', labelKey: 'tooltip.reloadFromDisk', fallbackName: 'Reload from Disk', sample: 'R', defaultPlacement: 'bar', hintKey: 'settings.toolbarDiskFileOnly' },
+	{ id: 'reload', labelKey: 'tooltip.reloadFromDisk', fallbackName: 'Reload from Disk', sample: 'R', defaultPlacement: 'menu', hintKey: 'settings.toolbarDiskFileOnly' },
 	{ id: 'toc', labelKey: 'settings.toolbarToc', fallbackName: 'Show/Hide Table of Contents', sample: 'T', defaultPlacement: 'menu' },
 	{ id: 'fullWidth', labelKey: 'menu.fullWidth', fallbackName: 'Full Width', sample: 'W', defaultPlacement: 'bar' },
-	{ id: 'live', labelKey: 'menu.autoReload', fallbackName: 'Auto-Reload', sample: 'L', defaultPlacement: 'bar', hintKey: 'settings.toolbarDiskFileOnly' },
+	{ id: 'live', labelKey: 'menu.autoReload', fallbackName: 'Auto-Reload', sample: 'L', defaultPlacement: 'menu', hintKey: 'settings.toolbarDiskFileOnly' },
 	{ id: 'editorToolbar', labelKey: 'tooltip.editorToolbar', fallbackName: 'Editor Toolbar', sample: 'TB', defaultPlacement: 'bar', hintKey: 'settings.toolbarEditOrSplit' },
 	// Last on the bar: the bar is right-aligned, so only buttons to the right of
 	// the group can move it, and none come and go with the mode (#806).
@@ -124,6 +124,27 @@ export function normalizeTitlebarToolbarPlacement(
 	}
 
 	return normalized;
+}
+
+/*
+ * 0.1.9까지는 디스크에서 다시 로드와 자동 로드가 기본으로 막대에 있었다.
+ * 배치는 전체가 한 값으로 저장되므로, 기본값을 바꿔도 이미 저장된 설치에는
+ * 닿지 않는다. 그래서 배치는 새 키에 쓰고, 옛 키는 처음 한 번만 읽는다.
+ * 옛 기본값 그대로였던 배치는 새 기본값을 받고, 하나라도 바꾼 배치는
+ * 사용자가 고른 것이므로 그대로 둔다.
+ */
+const LEGACY_DEFAULT_PLACEMENT: Record<string, TitlebarToolbarPlacement> = {
+	...DEFAULT_TITLEBAR_TOOLBAR_PLACEMENT,
+	reload: 'bar',
+	live: 'bar',
+};
+
+export function migrateLegacyTitlebarToolbarPlacement(
+	legacy: Record<string, unknown> | null | undefined,
+): Record<string, TitlebarToolbarPlacement> {
+	const placement = normalizeTitlebarToolbarPlacement(legacy);
+	const untouched = DEFAULT_TITLEBAR_TOOLBAR_ORDER.every((id) => placement[id] === LEGACY_DEFAULT_PLACEMENT[id]);
+	return untouched ? { ...DEFAULT_TITLEBAR_TOOLBAR_PLACEMENT } : placement;
 }
 
 export function getTitlebarToolbarActions(order: readonly string[] | null | undefined): TitlebarToolbarAction[] {

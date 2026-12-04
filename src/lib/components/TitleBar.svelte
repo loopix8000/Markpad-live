@@ -904,7 +904,7 @@
 						class="title-action-btn {liveMode ? 'active' : ''}"
 						onclick={ontoggleLiveMode}
 						aria-label={t('tooltip.toggleAutoReload', currentLanguage)}
-											onmouseenter={(e) => showTooltip(e, t('tooltip.autoReload', currentLanguage))}
+											onmouseenter={(e) => showTooltip(e, t('tooltip.autoReload', currentLanguage), shortcutLabel('view-toggle-live', modifier))}
 						onmousedown={(e) => e.preventDefault()}
 						onmouseleave={hideTooltip}>
 						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -912,6 +912,7 @@
 								d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path
 							></svg>
 						<span class="action-label">{t('menu.autoReload', currentLanguage)}</span>
+						<span class="menu-shortcut">{shortcutLabel('view-toggle-live', modifier)}</span>
 					</button>
 				{:else if id === 'editorToolbar'}
 					<button
