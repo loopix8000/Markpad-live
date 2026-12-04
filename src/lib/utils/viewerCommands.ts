@@ -24,7 +24,7 @@ export type ViewerCommandHost = {
 	openNewWindow(): Promise<unknown>;
 	selectFile(): unknown;
 	appExit(): unknown;
-	toggleSplitView(tabId: string): unknown;
+	toggleSplitView(): unknown;
 	toggleLiveMode(): unknown;
 	toggleEditView(): unknown;
 	saveContentAs(): unknown;
@@ -59,9 +59,7 @@ export function viewerCommandTable(host: ViewerCommandHost): Record<ViewerComman
 		'new-window': () => void host.openNewWindow().catch(console.error),
 		'open-file': () => void host.selectFile(),
 		'app-exit': () => void host.appExit(),
-		'toggle-split-view': () => {
-			if (tabManager.activeTabId) host.toggleSplitView(tabManager.activeTabId);
-		},
+		'toggle-split-view': () => void host.toggleSplitView(),
 		'toggle-live-mode': () => void host.toggleLiveMode(),
 		'toggle-zen-mode': () => settings.toggleZenMode(),
 		'toggle-tabs': () => {

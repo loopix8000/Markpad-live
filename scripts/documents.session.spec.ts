@@ -70,12 +70,11 @@ describe('document session', () => {
 		};
 	});
 
-	let settingsBefore: Pick<typeof settings, 'openFileMode' | 'newFileDefaultMode' | 'splitScrollSync' | 'autoSave'>;
+	let settingsBefore: Pick<typeof settings, 'openFileMode' | 'newFileDefaultMode' | 'autoSave'>;
 	beforeAll(() => {
 		settingsBefore = {
 			openFileMode: settings.openFileMode,
 			newFileDefaultMode: settings.newFileDefaultMode,
-			splitScrollSync: settings.splitScrollSync,
 			autoSave: settings.autoSave,
 		};
 	});
@@ -344,30 +343,28 @@ describe('document session', () => {
 
 	// --- open file mode (#183) ----------------------------------------------------
 
-	test('opening a document applies the choice, split through the same door the toggle uses', async () => {
-		// Split carries the scroll-sync preference the toggle would have given
-		// it; a fresh tab is created with sync off and would drop it.
+	test('opening a document applies the choice', async () => {
 		const session = makeSession();
-		settings.openFileMode = 'split';
-		settings.splitScrollSync = true;
+		settings.openFileMode = 'source';
 		disk.set('/notes/a.md', { body: '# a' });
 		await session.loadMarkdown('/notes/a.md');
 		const tab = tabManager.activeTab!;
-		assert.equal(tab.isSplit, true);
-		assert.equal(tab.isEditing, false);
-		assert.equal(tab.isScrollSynced, true);
+		assert.equal(tab.isEditing, true);
+		assert.equal(tab.sourceOnly, true);
 
 		settings.openFileMode = 'editor';
 		disk.set('/notes/b.md', { body: '# b' });
 		await session.loadMarkdown('/notes/b.md');
 		assert.equal(tabManager.activeTab!.isEditing, true);
-		assert.equal(tabManager.activeTab!.isSplit, false);
+		assert.equal(tabManager.activeTab!.sourceOnly, false);
+		// 문서를 여는 것만으로는 분할 보기가 열리지 않는다.
+		assert.equal(tabManager.splitOpen, false);
 	});
 
 	test('the choice is applied before the load decides how much of the file to read', async () => {
 		// An editor bound to the preview slice is one keystroke away from
 		// auto-saving it back over the whole file.
-		for (const mode of ['editor', 'split'] as const) {
+		for (const mode of ['editor', 'source'] as const) {
 			tabManager.closeAll();
 			calls = [];
 			settings.openFileMode = mode;
@@ -402,12 +399,12 @@ describe('document session', () => {
 
 	test('a new empty document keeps its own preference', () => {
 		// Ctrl+N answers what an empty buffer opens as with `newFileDefaultMode`.
-		settings.openFileMode = 'split';
+		settings.openFileMode = 'source';
 		for (const preference of [true, false]) {
 			settings.newFileDefaultMode = preference;
 			tabManager.addNewTab();
 			assert.equal(tabManager.activeTab!.isEditing, preference);
-			assert.equal(tabManager.activeTab!.isSplit, false);
+			assert.notEqual(tabManager.activeTab!.sourceOnly, true);
 		}
 	});
 

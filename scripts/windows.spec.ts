@@ -63,7 +63,7 @@ function useTauri(next: Partial<Bridge> = {}) {
 }
 
 // Session restore persists WINDOW state only: which files are open, the
-// active tab, and per-tab UI (edit mode, split, scroll). Document content
+// active tab, the split view's layout and per-tab UI (edit mode, scroll). Document content
 // always lives on disk — the snapshot never carries rawContent, so unsaved
 // changes are handled exclusively by the per-tab close dialogs.
 describe('window state restore', () => {
@@ -78,7 +78,6 @@ describe('window state restore', () => {
 		const tab = tabManager.activeTab!;
 		tabManager.updateTabRawContent(tab.id, 'a paragraph that was never saved');
 		tab.isEditing = true;
-		tab.isSplit = true;
 		tab.scrollPercentage = 0.42;
 
 		const snapshot = tabManager.serializeState();
@@ -90,11 +89,12 @@ describe('window state restore', () => {
 		assert.equal(parsed.version, 2);
 		assert.deepEqual(
 			Object.keys(parsed.tabs[0]).sort(),
-			['anchorLine', 'id', 'isEditing', 'isScrollSynced', 'isSplit', 'path', 'scrollPercentage', 'scrollTop', 'splitRatio', 'title'],
+			['anchorLine', 'id', 'isEditing', 'path', 'scrollPercentage', 'scrollTop', 'title'],
 			'exactly the window-state fields, so a new one has to be added deliberately',
 		);
 		assert.equal(parsed.tabs[0].isEditing, true, 'the UI state that IS persisted survives');
 		assert.equal(parsed.tabs[0].scrollPercentage, 0.42);
+		assert.ok(!('split' in parsed), 'and a window that is not split writes nothing about a split');
 	});
 
 	test('a tab with no file behind it is not persisted', () => {
@@ -114,8 +114,8 @@ describe('window state restore', () => {
 		tabManager.closeAll();
 		tabManager.addTab('/notes/a.md', 'on disk');
 		const first = tabManager.activeTab!;
-		first.isSplit = true;
-		first.splitRatio = 0.3;
+		first.isEditing = true;
+		first.sourceOnly = true;
 		tabManager.addTab('/notes/b.md', 'b on disk');
 		const second = tabManager.activeTab!;
 		tabManager.updateTabRawContent(second.id, 'unsaved');
@@ -130,8 +130,51 @@ describe('window state restore', () => {
 			assert.equal(tab.rawContent, '', 'content is read from disk afterwards, not from the snapshot');
 			assert.equal(tab.isDirty, false, 'and a restored tab is never dirty on arrival');
 		}
-		assert.equal(tabManager.tabs[0].isSplit, true, 'per-tab layout survives the round trip');
-		assert.equal(tabManager.tabs[0].splitRatio, 0.3);
+		assert.equal(tabManager.tabs[0].sourceOnly, true, 'per-tab view mode survives the round trip');
+		assert.equal(tabManager.splitOpen, false);
+	});
+
+	test('the split view comes back as it was', () => {
+		// 노트패드++처럼 보기마다 탭 묶음이 있다. 어느 탭이 어느 보기에 있었는지, 각 보기가 고른 탭,
+		// 포커스가 있던 보기, 나눔 비율이 모두 돌아와야 같은 화면이다.
+		tabManager.closeAll();
+		tabManager.addTab('/notes/a.md', 'a');
+		const a = tabManager.activeTab!;
+		tabManager.addTab('/notes/b.md', 'b');
+		const b = tabManager.activeTab!;
+		tabManager.moveToView(b.id, 'right');
+		tabManager.cloneToOtherView(a.id);
+		tabManager.setSourceOnlyIn(a.id, 'right', true);
+		tabManager.setActive(b.id);
+		tabManager.setSplitRatio(0.3);
+		const snapshot = tabManager.serializeState();
+
+		tabManager.closeAll();
+		tabManager.setSplitRatio(0.5);
+		tabManager.restoreState(snapshot);
+
+		assert.deepEqual(tabManager.tabs.map((t) => t.view), ['both', 'right']);
+		assert.equal(tabManager.splitRatio, 0.3);
+		assert.equal(tabManager.focusedView, 'right');
+		assert.equal(tabManager.activeTabId, b.id);
+		assert.equal(tabManager.activeIdIn('left'), a.id);
+		assert.equal(tabManager.tabs[0].sourceOnlyOther, true, 'a cloned tab keeps the mode of its second pane');
+		tabManager.closeAll();
+	});
+
+	test('a snapshot from before the split view was rebuilt opens unsplit', () => {
+		// 이전 버전의 분할은 탭마다 켜는 "라이브와 원문을 나란히"였다. 그 필드는 읽지 않는다.
+		tabManager.closeAll();
+		tabManager.restoreState(JSON.stringify({
+			version: 2,
+			activeTabId: 'old',
+			tabs: [{ id: 'old', path: '/notes/a.md', title: 'a.md', isEditing: true, isSplit: true, splitRatio: 0.3, isScrollSynced: true }],
+		}));
+		assert.equal(tabManager.tabs.length, 1);
+		assert.equal(tabManager.tabs[0].view, 'left');
+		assert.equal(tabManager.splitOpen, false);
+		assert.equal(tabManager.activeTabId, 'old');
+		tabManager.closeAll();
 	});
 
 	test('a snapshot naming a tab that no longer exists still opens something', () => {
@@ -345,11 +388,8 @@ describe('a new window starts with no tag', () => {
 		originalContent: '# a',
 		isDirty: false,
 		isEditing: false,
-		isSplit: false,
-		isScrollSynced: false,
 		hasReplacementChars: false,
 		encoding: 'UTF-8',
-		splitRatio: 0.5,
 		scrollTop: 0,
 		scrollPercentage: 0,
 		anchorLine: 0,
@@ -1265,6 +1305,126 @@ describe('window organization', () => {
 		return { view, items, labels: items.map((item) => item.textContent?.replace(/\s+/g, ' ').trim() ?? '') };
 	}
 
+	test('a tab dragged onto the other half of the document goes to that view', async () => {
+		// 끄는 쪽은 탭 줄이고 놓는 자리는 문서 영역이다. 문서 영역은 여기에 없으므로
+		// 그쪽이 알리는 두 보기의 자리(`views`)를 대신 건다: 분할이 닫힌 1000px 폭의 문서 영역.
+		const { default: TabListView } = await import('../src/lib/components/TabList.svelte');
+		const { tabViewDrag } = await import('../src/lib/stores/tabViewDrag.svelte.js');
+		tabManager.closeAll();
+		const a = tabManager.addTab('/notes/a.md', 'a');
+		tabManager.addTab('/notes/b.md', 'b');
+		tabViewDrag.views = () => ({ left: { left: 0, top: 36, width: 1000, height: 600 }, right: null, ratio: 0.5 });
+		// jsdom에는 `scrollTo`가 없다. 탭 줄은 고른 탭이 보이도록 줄을 굴린다.
+		const prototype = Element.prototype as { scrollTo?: unknown };
+		const hadScrollTo = Object.hasOwn(prototype, 'scrollTo');
+		if (!hadScrollTo) prototype.scrollTo = () => {};
+		onTestFinished(() => {
+			tabViewDrag.views = null;
+			tabViewDrag.drop = null;
+			if (!hadScrollTo) delete prototype.scrollTo;
+		});
+		using view = mounted(TabListView, { onnewTab: () => {} });
+		const mouse = (type: string, x: number, y: number, init: MouseEventInit = {}) =>
+			new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y, ...init });
+		// 함수로 읽는다: 바로 위의 단언이 타입을 `null`로 좁혀 두기 때문이다.
+		const dropNow = () => tabViewDrag.drop;
+		const drag = (init: MouseEventInit = {}) => {
+			view.target.querySelector<HTMLElement>('.tab-item-wrapper')!.dispatchEvent(mouse('mousedown', 40, 18));
+			// 탭 줄 안에서는 순서 바꾸기다: 놓을 자리가 없고, 탭은 줄에 매여 있다.
+			window.dispatchEvent(mouse('mousemove', 60, 18, init));
+			flushSync();
+			assert.equal(tabViewDrag.drop, null);
+			assert.ok(document.body.classList.contains('tab-dragging'), 'the grab cursor is on for the whole drag');
+			assert.equal(view.target.querySelector('.drag-proxy.floating'), null);
+			// 줄 밖으로 끌어내면 탭이 포인터를 따라다니고, 원래 자리는 흐리게 남는다.
+			window.dispatchEvent(mouse('mousemove', 700, 300, init));
+			flushSync();
+			assert.ok(view.target.querySelector('.drag-proxy.floating'));
+			assert.ok(view.target.querySelector('.tab-item-wrapper.drag-origin'));
+			const target = dropNow();
+			const pending = target && { view: target.view, action: target.action };
+			invoked.length = 0;
+			window.dispatchEvent(mouse('mouseup', 700, 300, init));
+			assert.equal(tabViewDrag.drop, null, 'the highlight goes away with the drop');
+			assert.ok(!document.body.classList.contains('tab-dragging'));
+			const emitted = invoked.find((call) => call.cmd === 'plugin:event|emit_to');
+			return { pending, event: emitted?.args.event, payload: emitted?.args.payload };
+		};
+
+		// 문서 위에 놓은 탭은 그 보기의 줄 끝으로 간다(`near: null`).
+		assert.deepEqual(drag(), {
+			pending: { view: 'right', action: 'move' },
+			event: 'menu-tab-move-view',
+			payload: { tabId: a, near: null, after: true },
+		});
+		// Ctrl을 누른 채 놓으면 옮기지 않고 양쪽에 띄운다.
+		assert.deepEqual(drag({ ctrlKey: true }), {
+			pending: { view: 'right', action: 'clone' },
+			event: 'menu-tab-clone-view',
+			payload: { tabId: a },
+		});
+		assert.equal(tabManager.tabs[0].id, a, 'and the drag out of the strip reordered nothing');
+
+		// 놓을 자리가 아닌 곳(왼쪽 절반)에서 놓으면 아무 일도 없다. Esc는 끌기를 그만둔다.
+		view.target.querySelector<HTMLElement>('.tab-item-wrapper')!.dispatchEvent(mouse('mousedown', 40, 18));
+		window.dispatchEvent(mouse('mousemove', 200, 300));
+		assert.equal(tabViewDrag.drop, null);
+		window.dispatchEvent(mouse('mousemove', 700, 300));
+		assert.ok(dropNow());
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		assert.equal(dropNow(), null);
+		invoked.length = 0;
+		window.dispatchEvent(mouse('mouseup', 700, 300));
+		assert.equal(invoked.some((call) => call.cmd === 'plugin:event|emit_to'), false);
+	});
+
+	test('a tab dragged onto the other view\'s tab strip goes in where it is dropped', async () => {
+		// 분할 보기에서 두 탭 줄은 제목 표시줄에 나란히 있다. 반대쪽 줄 위에 놓으면 가리킨 탭 옆에 끼어든다.
+		const { default: TabListView } = await import('../src/lib/components/TabList.svelte');
+		const { tabViewDrag } = await import('../src/lib/stores/tabViewDrag.svelte.js');
+		tabManager.closeAll();
+		const a = tabManager.addTab('/notes/a.md', 'a');
+		const b = tabManager.addTab('/notes/b.md', 'b');
+		const c = tabManager.addTab('/notes/c.md', 'c');
+		tabManager.moveToView(c, 'right');
+		// 오른쪽 탭 줄: x 500부터. 그 줄의 탭 c 앞에 끼어들라고 답한다.
+		const unregister = tabViewDrag.registerStrip({
+			view: 'right',
+			rect: () => ({ left: 500, top: 0, width: 400, height: 36 }),
+			insertionAt: () => ({ near: c, after: false }),
+		});
+		const prototype = Element.prototype as { scrollTo?: unknown };
+		const hadScrollTo = Object.hasOwn(prototype, 'scrollTo');
+		if (!hadScrollTo) prototype.scrollTo = () => {};
+		onTestFinished(() => {
+			unregister();
+			tabViewDrag.drop = null;
+			if (!hadScrollTo) delete prototype.scrollTo;
+			tabManager.closeAll();
+		});
+		using view = mounted(TabListView, { onnewTab: () => {}, view: 'left' });
+		const mouse = (type: string, x: number, y: number) =>
+			new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+		const dropNow = () => tabViewDrag.drop;
+
+		view.target.querySelectorAll<HTMLElement>('.tab-item-wrapper')[1].dispatchEvent(mouse('mousedown', 140, 18));
+		// 같은 높이에서 옆으로만 끌어도 반대쪽 줄에 닿는다.
+		window.dispatchEvent(mouse('mousemove', 600, 18));
+		const target = dropNow();
+		assert.deepEqual(target && { view: target.view, action: target.action, near: target.near, after: target.after }, {
+			view: 'right',
+			action: 'move',
+			near: c,
+			after: false,
+		});
+		invoked.length = 0;
+		window.dispatchEvent(mouse('mouseup', 600, 18));
+		const emitted = invoked.find((call) => call.cmd === 'plugin:event|emit_to');
+		assert.equal(emitted?.args.event, 'menu-tab-move-view');
+		assert.deepEqual(emitted?.args.payload, { tabId: b, view: 'left', near: c, after: false });
+		assert.deepEqual(tabManager.tabs.map((tab) => tab.id), [a, b, c], 'the strip it left was not reordered on the way');
+	});
+
 	test('window organization exposes move, merge, and carry actions', async () => {
 		// Move: the tab's context menu offers every other window by name, and
 		// choosing one asks this window to move the tab there.
@@ -1280,7 +1440,9 @@ describe('window organization', () => {
 			const moveLabel = t('menu.moveToWindow', 'en');
 			const moves = [...view.target.querySelectorAll<HTMLButtonElement>('.menu-item')].filter((item) => {
 				const label = item.textContent?.trim() ?? '';
-				return label.startsWith(`${moveLabel} `) && label !== t('menu.moveToNewWindow', 'en');
+				// "Move to New Window"와 분할 보기의 "Move to Right Pane"은 다른 창으로 보내는 항목이 아니다.
+				const elsewhere = [t('menu.moveToNewWindow', 'en'), t('menu.moveToRightView', 'en'), t('menu.moveToLeftView', 'en')];
+				return label.startsWith(`${moveLabel} `) && !elsewhere.includes(label);
 			});
 			assert.equal(moves.length, 1, 'one entry per other window, none for this one');
 			invoked.length = 0;
@@ -1303,7 +1465,7 @@ describe('window organization', () => {
 		// Carry: the chord names the command, and the command carries the tab.
 		const command = viewerCommandFor(
 			{ key: 'm', code: 'KeyM', ctrlKey: true, metaKey: false, shiftKey: true, altKey: false },
-			{ mode: 'app', osType: 'windows', isSplit: false, overlayOpen: false, dialogOpen: false, isEditing: false, editorHasFocus: false },
+			{ mode: 'app', osType: 'windows', overlayOpen: false, dialogOpen: false, isEditing: false, editorHasFocus: false },
 		);
 		assert.equal(command, 'move-tab-to-next-window');
 		const calls: string[] = [];

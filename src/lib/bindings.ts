@@ -409,11 +409,10 @@ export type HeadingAnchor = {
 };
 
 /**
- *  The view a command line asks its files to open in: `--preview`, `--edit`
- *  or `--split`. Overrides the "Open existing files in" setting for that
- *  launch only (#1051).
+ *  The view a command line asks its files to open in: `--preview` or `--edit`.
+ *  Overrides the "Open existing files in" setting for that launch only (#1051).
  */
-export type OpenFileMode = "preview" | "editor" | "split";
+export type OpenFileMode = "preview" | "editor";
 
 /**
  *  The editor's headings and foldable blocks, from one parse: its folding

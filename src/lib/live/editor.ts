@@ -39,7 +39,9 @@ type Host = {
 	platform?(): 'macos' | 'windows';
 };
 type Surface = 'live' | 'source';
-type TabEditors = { panes: Map<Surface, Promise<LiveEditor>>; lastEdit?: { editor: LiveEditor; text: string } };
+/** 분할 보기의 어느 쪽 창인지. 같은 탭을 양쪽에 띄우면 창마다 편집기와 스크롤 위치를 따로 가진다. */
+type Slot = 'left' | 'right';
+type TabEditors = { panes: Map<string, Promise<LiveEditor>>; lastEdit?: { editor: LiveEditor; text: string } };
 const pool = new Map<string, TabEditors>();
 /** 할 일 체크박스가 속한 목록 항목의 위치. 끌어서 바꾼 상자를 문서에서 찾을 때 쓴다. */
 const taskPositions = new WeakMap<HTMLInputElement, () => number | undefined>();
@@ -73,10 +75,10 @@ function selectedContent(doc: DocNode, from: number, to: number): { $from: Resol
 	return $from.pos < $to.pos ? { $from, $to } : null;
 }
 
-export function openLiveEditor(id: string, surface: Surface = 'live'): Promise<LiveEditor> {
+export function openLiveEditor(id: string, surface: Surface = 'live', slot: Slot = 'left'): Promise<LiveEditor> {
 	let group = pool.get(id);
 	if (!group) {
-		const panes = new Map<Surface, Promise<LiveEditor>>();
+		const panes = new Map<string, Promise<LiveEditor>>();
 		group = { panes };
 		pool.set(id, group);
 		trackLiveTab(id, { dispose() {
@@ -85,12 +87,13 @@ export function openLiveEditor(id: string, surface: Surface = 'live'): Promise<L
 		} });
 	}
 	const { panes } = group;
-	const existing = panes.get(surface);
+	const key = `${surface}:${slot}`;
+	const existing = panes.get(key);
 	if (existing) return existing;
 	const instance = new LiveEditor(surface, group);
 	const pending = instance.create().then(() => instance);
-	panes.set(surface, pending);
-	void pending.catch(() => { if (panes.get(surface) === pending) panes.delete(surface); });
+	panes.set(key, pending);
+	void pending.catch(() => { if (panes.get(key) === pending) panes.delete(key); });
 	return pending;
 }
 

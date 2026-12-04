@@ -1593,7 +1593,7 @@ describe('PDF prints the export article', () => {
 describe('export context', () => {
 	const doc = { rawContent: '# x', tabTitle: 'x', tabPath: '/x.md', mermaidTheme: 'default' };
 	const appearance = { previewFont: 'Lato', previewFontSize: 16, codeFont: 'Menlo', codeFontSize: 14, highlightColor: 'yellow' };
-	const reading = { isEditing: false, isSplit: false, viewerWidth: 1400 };
+	const reading = { isEditing: false, viewerWidth: 1400 };
 
 	test("the exporter is handed the preview's own derived width", () => {
 		for (const [previewMaxWidth, previewFullWidth] of [
@@ -1606,8 +1606,6 @@ describe('export context', () => {
 				...appearance,
 				previewMaxWidth,
 				previewFullWidth,
-				tocSide: 'left' as const,
-				splitEditorSide: 'left' as const,
 				tocWidth: 240,
 				previewNewlineBreaks: true,
 				language: 'en' as const,

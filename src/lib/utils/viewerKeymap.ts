@@ -119,8 +119,6 @@ export type KeyContext = {
 	/** The app is still loading its first document; nothing is dispatched. */
 	readonly mode: 'loading' | 'app';
 	readonly osType: OSType;
-	/** The active tab shows both panes, which keeps the preview reachable. */
-	readonly isSplit: boolean;
 	/** Settings, the modal, the prompt or the home screen is in front. */
 	readonly overlayOpen: boolean;
 	/**
@@ -142,7 +140,7 @@ const TEXT_FIELD = 'input, textarea, select, [contenteditable="true"], [role="te
  * `Mod+Alt+[` inside a text field is the field's business.
  */
 export function canUsePreviewWidthShortcut(target: EventTarget | null | undefined, context: KeyContext): boolean {
-	if (context.overlayOpen || (context.isEditing && !context.isSplit)) return false;
+	if (context.overlayOpen || context.isEditing) return false;
 	return !closestIn(target, TEXT_FIELD);
 }
 

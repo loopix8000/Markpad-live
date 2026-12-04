@@ -1,12 +1,7 @@
-import type { SplitEditorSide } from './splitPanes.js';
-
 export type TocSide = 'left' | 'right';
 
 export interface TocPlacement {
 	isEditing: boolean;
-	isSplit: boolean;
-	tocSide: TocSide;
-	splitEditorSide: SplitEditorSide;
 }
 
 export interface TocOverhangInput extends TocPlacement {
@@ -33,23 +28,16 @@ const MIN_GUTTER = 50;
  * its content and leaves a gutter either side, while the editor fills its pane
  * edge to edge and has no gutter to lend.
  *
- * Only a split has two panes to put in an order. In the other two modes the
- * pane that is rendered fills the container and holds both edges at once, so
+ * The pane that is rendered fills the layout and holds both edges at once, so
  * the outline lands on it whichever side it is pinned to — which is why the
- * side is not consulted there:
+ * side is not consulted:
  *
- *   reading        viewer alone           → preview on both sides
- *   editing only   viewer is `flex: 0`    → editor on both sides
- *   split          two panes              → whichever one is not on `tocSide`
+ *   reading   viewer alone         → preview on both sides
+ *   editing   viewer is `flex: 0`  → editor on both sides
  *
- * The split row used to be read off the DOM order instead, on the grounds that
- * the editor is the first child and so takes the left edge. `splitEditorSide`
- * reverses that row (#184), and it reverses it with `flex-direction`, which
- * leaves the first child exactly where it was in the markup. Asking the
- * preference is the only way to see it.
+ * 분할 보기의 두 창은 모두 편집기라서 "편집 중"과 같은 답이다.
  */
-export function isTocOverPreview({ isEditing, isSplit, tocSide, splitEditorSide }: TocPlacement): boolean {
-	if (isSplit) return tocSide !== splitEditorSide;
+export function isTocOverPreview({ isEditing }: TocPlacement): boolean {
 	return !isEditing;
 }
 
@@ -60,9 +48,9 @@ export function isTocOverPreview({ isEditing, isSplit, tocSide, splitEditorSide 
  * over their text rather than beside it, and it gates the auto-collapse: an
  * outline that is not covering anything has no reason to get out of the way.
  *
- * Measuring the viewer pane was only ever right in reading mode. In the other
- * two the outline covers the editor, and in editing-only mode `viewerWidth` is
- * 0, so the old test answered "no overlap" while the panel sat on the code.
+ * Measuring the viewer pane was only ever right in reading mode. While editing
+ * the outline covers the editor and `viewerWidth` is 0, so the old test
+ * answered "no overlap" while the panel sat on the code.
  */
 export function isTocOverhanging(input: TocOverhangInput): boolean {
 	// Nothing under it centres its content, so there is no gutter to fall into.

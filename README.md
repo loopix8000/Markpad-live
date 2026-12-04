@@ -38,24 +38,31 @@ Select text and use the formatting toolbar, or press its shortcut. Hover a butto
 
 On macOS, use <kbd>Cmd</kbd> in place of <kbd>Ctrl</kbd>. In a table, <kbd>Tab</kbd> moves to the next cell.
 
-## Live, split and source views
+## Live and source editing, and split view
 
-![Switching to split view, adding a task in the live editor, then changing a table cell and ticking a checkbox in the Markdown source, with each edit appearing in the other pane](pics/live/split-view.gif)
+![One document shown on both sides of a split: a task is added in the live editor on the left, then a table cell is changed and a checkbox ticked in the Markdown source on the right, with each edit appearing in the other pane](pics/live/split-view.gif)
 
-The three buttons at the top right choose how you edit the current tab.
+The two buttons at the top right choose how you edit the current tab.
 
 | View | What you edit |
 | --- | --- |
 | Live editing | The rendered document. |
-| Split view | The rendered document on the left and its Markdown source on the right. An edit in either pane appears in the other. |
 | Source editing | The Markdown source. |
 
-<kbd>Ctrl</kbd>+<kbd>E</kbd> switches between live and source editing. In split view it moves the cursor to the other pane.
+<kbd>Ctrl</kbd>+<kbd>E</kbd> switches between the two.
 
 Live and source editing keep the document in a readable column. The **Full Width** button in the title bar spreads it across the window.
 
+**Split view** puts two documents side by side, as in Notepad++. Each side has its own tabs.
+
+- <kbd>Ctrl</kbd>+<kbd>\\</kbd> opens the split with the current document on both sides, and closes it again.
+- Drag a tab out of the tab bar and drop it on the other half of the document, or among the other side's tabs, to move it there. Hold <kbd>Ctrl</kbd> while dropping to show it on both sides instead. The same two actions are on the tab's right-click menu as **Move to Right Pane** and **Also Open in Right Pane**.
+- A document open on both sides is still one document: an edit on either side appears on the other. Each side keeps its own scroll position and its own choice of live or source editing.
+- The title bar, the outline and shortcuts such as Save act on the side you last clicked.
+- The split closes when the right side has no tabs left.
+
 <p align="center">
-  <img src="pics/live/split-view-dark.png" width="49%" alt="Split view in the dark theme, with the rendered document on the left and its Markdown source on the right" />
+  <img src="pics/live/split-view-dark.png" width="49%" alt="One document on both sides of a split in the dark theme, live editing on the left and its Markdown source on the right" />
   <img src="pics/live/source-editing.png" width="49%" alt="Source editing view showing the same document as plain Markdown" />
 </p>
 

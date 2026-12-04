@@ -31,12 +31,11 @@ import { createColdEnrichmentRestore } from './sessions/coldEnrichmentRestore.js
 	import { autoSaveFailureNeedsToast, isAutoSaveEligible } from './utils/autoSaveTimer.js';
 	import { exportAsHtml as _exportHtml, exportAsPdf as _exportPdf } from './utils/export';
 	import { askToOpenExportedFile } from './utils/openExportedFile.js';
-	import { showsHomeScreen } from './utils/homeTab.js';
+	import { isHomePath, showsHomeScreen } from './utils/homeTab.js';
 	import { handleCopy as handlePreviewCopy } from './utils/previewCopy.js';
 	import { hasExportableDocument } from './utils/tabFileActions.js';
 	import { editorLanguageFor } from './utils/editorLanguage.js';
 	import { editorReadOnly } from './utils/editorOptions.js';
-	import { viewModeOf } from './utils/titlebarToolbar.js';
 	import { buildMenuModel, installAppMenu, type MenuAction } from './utils/appMenu.js';
 	import ZoomOverlay from './components/ZoomOverlay.svelte';
 import { MARKDOWN_OPEN_FILTERS } from './utils/markdownLinks.js';
@@ -110,7 +109,9 @@ import { createRecentFiles } from './utils/recentFiles.js';
 	import HomePage from './components/HomePage.svelte';
 	import { openNewWindow, pinnedTagFromWindowLabel } from './utils/pinnedTagWindow.js';
 	import { attachTableColumnResize } from './utils/tableColumnResize.js';
-import { tabManager, type Tab } from './stores/tabs.svelte.js';
+import { tabManager, type Tab, type TabView } from './stores/tabs.svelte.js';
+import { tabViewDrag } from './stores/tabViewDrag.svelte.js';
+import type { TabRef } from './windowEvents.js';
 import { createTabMovers, createTransferOptions } from './sessions/windowTransfer.js';
 import { createPaneSlider, planPaneSlide, type PanesShown } from './utils/paneSlide.js';
 import { viewerCommandTable } from './utils/viewerCommands.js';
@@ -197,11 +198,14 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		copyToClipboard: () => Promise<void>;
 		pasteFromClipboard: () => Promise<void>;
 	}
+	// 왼쪽 보기의 두 편집기(라이브, 원문)와 분할 보기 오른쪽 창의 편집기.
 	let editorPane = $state<EditorPane | null>(null);
 	let sourcePane = $state<EditorPane | null>(null);
-	let sourceFocused = $state(false);
+	let otherPane = $state<EditorPane | null>(null);
+	/** 활성 탭의 편집기: 포커스가 있는 보기에 떠 있는 것. */
 	function currentEditor(): EditorPane | null {
-		return sourceOnly || (isSplit && sourceFocused) ? sourcePane : editorPane;
+		if (otherFocused) return otherPane;
+		return mainSourceOnly ? sourcePane : editorPane;
 	}
 	// Auto-Reload, remembered across windows and restarts (see `settings.liveMode`).
 	const liveMode = $derived(settings.liveMode);
@@ -233,7 +237,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	}
 
 	let isDragging = $state(false);
-	let dragTarget = $state<'editor' | 'preview' | null>(null);
+	let dragTarget = $state<'editor' | 'preview' | 'right' | null>(null);
 	let dragPaths = $state<string[]>([]);
 
 	/**
@@ -251,6 +255,9 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	}
 	let editorPaneEl = $state<HTMLElement>();
 	let viewerPaneEl = $state<HTMLElement>();
+	let mainViewEl = $state<HTMLElement>();
+	let mainPanesEl = $state<HTMLElement>();
+	let otherViewEl = $state<HTMLElement>();
 	let isProgrammaticScroll = false;
 
 	let toasts = $state<{ id: string; message: string; type: 'info' | 'error' | 'warning'; sticky?: boolean }[]>([]);
@@ -307,18 +314,26 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	let foldOverrides = $derived(activeTab?.foldOverrides ?? NO_FOLD_OVERRIDES);
 	let isEditing = $derived(activeTab?.isEditing ?? false);
 	let rawContent = $derived(activeTab?.rawContent ?? '');
-	let isSplit = $derived(activeTab?.isSplit ?? false);
-	/**
-	 * Is there an editor on screen? The two flags are independent — split
-	 * view is `isSplit` alone when entered from reading mode — so anything
-	 * that hands the reader over to the editor has to ask both. The outline
-	 * asked only `isEditing`, and a click on it in split view moved the
-	 * preview but not the editor beside it (#744).
+	/*
+	 * 분할 보기(노트패드++ 방식). 탭마다 놓인 보기가 있고, 왼쪽(`left`)과 오른쪽(`right`) 보기가
+	 * 각자 고른 탭을 나란히 띄운다. 활성 탭은 포커스가 있는 보기의 탭이라서 목차, 찾기, 저장,
+	 * 제목 표시줄은 예전처럼 활성 탭만 본다. 화면 배치만 보기별 탭을 따로 읽는다.
 	 */
-	let hasEditorPane = $derived(isEditing || isSplit);
-	let sourceOnly = $derived(isEditing && !isSplit && activeTab?.sourceOnly === true);
-	let showSource = $derived(isSplit || sourceOnly);
-	let hasPreviewPane = $derived(!showSource && previewPaneShown(isEditing, isSplit));
+	let isSplit = $derived(tabManager.splitOpen);
+	let mainTab = $derived(tabManager.activeTabIn('left'));
+	let otherTab = $derived(isSplit ? tabManager.activeTabIn('right') : undefined);
+	let otherFocused = $derived(isSplit && tabManager.focusedView === 'right');
+	// 왼쪽 창의 배치는 왼쪽 보기의 탭이 정한다. 분할이 닫혀 있으면 활성 탭과 같은 탭이다.
+	let mainIsEditing = $derived(mainTab?.isEditing ?? false);
+	let mainSourceOnly = $derived(mainIsEditing && mainTab?.sourceOnly === true);
+	let mainLanguage = $derived(editorLanguageFor(mainTab?.path ?? ''));
+	let otherSourceOnly = $derived(!!otherTab && tabManager.sourceOnlyIn(otherTab, 'right'));
+	let otherLanguage = $derived(editorLanguageFor(otherTab?.path ?? ''));
+	/** Is there an editor on screen for the active tab? */
+	let hasEditorPane = $derived(isEditing);
+	// 활성 탭이 포커스가 있는 보기에서 원문 편집으로 떠 있는지. 양쪽에 띄운 탭은 보기마다 다르다.
+	let sourceOnly = $derived(isEditing && !!activeTab && tabManager.sourceOnlyIn(activeTab, tabManager.focusedView));
+	let hasPreviewPane = $derived(previewPaneShown(isEditing));
 	let frontMatterInfo = $derived(parseFrontMatter(rawContent));
 
 	let currentFile = $derived(tabManager.activeTab?.path ?? '');
@@ -331,7 +346,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	let editorLanguage = $derived(editorLanguageFor(currentFile));
 	let htmlContent = $derived(tabManager.activeTab?.content ?? '');
 	let windowTitle = $derived(tabManager.activeTab?.title ?? 'Markpad Live');
-	let isScrollSynced = $derived(tabManager.activeTab?.isScrollSynced ?? false);
 	let canGoBackInFileHistory = $derived(tabManager.activeTabId ? tabManager.canGoBack(tabManager.activeTabId) : false);
 	let canGoForwardInFileHistory = $derived(tabManager.activeTabId ? tabManager.canGoForward(tabManager.activeTabId) : false);
 
@@ -385,9 +399,14 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	 * hidden or the tab returned to preview.
 	 */
 	let editorToolbarHeight = $state(0);
-	let paneTopChrome = $derived(
-		hasEditorPane && !sourceOnly && editorLanguage === 'markdown' && settings.showEditorToolbar ? editorToolbarHeight : 0,
-	);
+	let otherToolbarHeight = $state(0);
+	// 분할 보기에서 목차가 오른쪽이면 접힌 목차 버튼은 오른쪽 창 위에 뜬다.
+	let tocEdgeToolbarHeight = $derived.by(() => {
+		if (!settings.showEditorToolbar) return 0;
+		if (isSplit && settings.tocSide === 'right') return !otherSourceOnly && otherLanguage === 'markdown' ? otherToolbarHeight : 0;
+		return mainIsEditing && !mainSourceOnly && mainLanguage === 'markdown' ? editorToolbarHeight : 0;
+	});
+	let paneTopChrome = $derived(tocEdgeToolbarHeight);
 	let previewAppearance = $derived(previewAppearanceFrom(settings));
 	// Content zoom by font size, as Zed and JetBrains do it: nothing on screen carries a CSS zoom (#1071).
 	let contentZoom = $derived(settings.zoomLevel / 100);
@@ -411,7 +430,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		foldLayout.current?.measureNow();
 		scrollPreviewToSyncPosition(line);
 	});
-	let layout = $derived(previewLayout(settings, { isEditing, isSplit, viewerWidth, zoom: contentZoom }));
+	let layout = $derived(previewLayout(settings, { isEditing, viewerWidth, zoom: contentZoom }));
 	const editorMaxWidth = $derived.by(() => {
 		if (isMarkdown && settings.previewFullWidth) return '100%';
 		if (settings.wordWrap === 'wordWrapColumn') return `${settings.editorMaxWidth}ch`;
@@ -565,12 +584,9 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	}
 
 	function handleSplitterKeyDown(e: KeyboardEvent) {
-		const activeTab = tabManager.activeTab;
-		if (!activeTab || !tabManager.activeTabId) return;
-
-		const next = splitRatioAfterKey(activeTab.splitRatio, e.key, settings.splitEditorSide);
+		const next = splitRatioAfterKey(tabManager.splitRatio, e.key);
 		if (next === null) return;
-		tabManager.setSplitRatio(tabManager.activeTabId, next);
+		tabManager.setSplitRatio(next);
 	}
 
 	function handleTocResizeKeyDown(e: KeyboardEvent) {
@@ -705,10 +721,12 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	// (focus loss, hide, close, quit).
 	$effect(() => {
 		for (const tab of tabManager.tabs) {
-			void [tab.id, tab.path, tab.title, tab.isEditing, tab.isSplit, tab.sourceOnly, tab.splitRatio, tab.isScrollSynced];
+			void [tab.id, tab.path, tab.title, tab.isEditing, tab.sourceOnly, tab.view, tab.sourceOnlyOther];
 		}
 		const tag = tabManager.windowTag;
 		void [tabManager.activeTabId, tag?.name, tag?.color, tag?.pinned, folderManager.root];
+		// 분할 보기의 배치: 보기마다 고른 탭, 포커스, 나눔 비율.
+		void [tabManager.activeIdIn('left'), tabManager.activeIdIn('right'), tabManager.focusedView, tabManager.splitRatio];
 		// Not `serializeState`: its editor flush is only sound when no tab
 		// switch is under way, and this runs on one.
 		windowSession.record(untrack(windowStateJson));
@@ -847,11 +865,13 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		placePreviewCursor,
 		handleEditorScrollSync,
 		followPreviewScroll,
-		syncEditorToPreviewScroll,
 		toggleEdit,
 		toggleEditView,
 		editSourceRangeAt,
+		ensureEditable,
 		toggleSplitView,
+		cloneToOtherView,
+		moveToOtherView,
 		setViewMode,
 	} = viewMode;
 	async function chooseMode(mode: Parameters<typeof setViewMode>[0]) {
@@ -859,18 +879,103 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		await setViewMode(mode);
 		await tick();
 		if (id !== tabManager.activeTabId) return;
-		if (mode === 'source') sourcePane?.focus();
-		if (mode === 'edit' || mode === 'split') editorPane?.focus();
+		if (mode !== 'preview') currentEditor()?.focus();
 	}
 	async function switchEditorSurface() {
-		if (isSplit) {
-			(currentEditor() === sourcePane ? editorPane : sourcePane)?.focus();
-		} else if (isEditing) {
-			await chooseMode(sourceOnly ? 'edit' : 'source');
-		} else {
-			await toggleEditView();
-		}
+		if (isEditing) await chooseMode(sourceOnly ? 'edit' : 'source');
+		else await toggleEditView();
 	}
+
+	// 분할 보기를 여닫은 뒤에는 활성 탭의 편집기로 입력이 가야 한다. 닫으면 포커스가 있던
+	// 오른쪽 편집기가 사라지고, 같은 탭을 보던 왼쪽 편집기는 다시 만들어지지 않아 스스로 포커스를 잡지 않는다.
+	async function toggleSplit() {
+		await toggleSplitView();
+		await tick();
+		currentEditor()?.focus();
+	}
+
+	/** 탭 줄에서 탭을 닫는다. 반대쪽 보기에도 떠 있는 탭은 이쪽에서만 내리고 버퍼는 둔다. */
+	async function closeTabInView(tabId: string, view?: TabView) {
+		if (view && tabManager.detachFromView(tabId, view)) return;
+		await closeTabAndWindowIfLast(tabId);
+	}
+
+	/*
+	 * 분할 보기에 뜬 탭은 편집 상태여야 한다: 두 창 모두 편집기다. 탭 줄에서 고른 탭, 이웃 탭이
+	 * 닫혀 대신 뜬 탭, 복원된 창의 탭이 모두 여기를 거친다. 포커스가 있는 쪽의 아직 읽지 않은 탭은
+	 * 지연 복원(`readActiveIfUnread`)이 읽으므로 건드리지 않는다. 포커스가 없는 쪽은 그 경로가
+	 * 닿지 않아 여기서 읽고, 실패하면 다시 "읽지 않음"으로 돌려 포커스가 갈 때 한 번 더 읽게 한다.
+	 */
+	const splitReadsTried = new Set<string>();
+	$effect(() => {
+		if (!isSplit) return;
+		for (const view of ['left', 'right'] as const) {
+			const tab = tabManager.activeTabIn(view);
+			if (!tab || isHomePath(tab.path)) continue;
+			const unread = tab.unread === true;
+			if (unread ? tabManager.focusedView === view : tab.isEditing) continue;
+			untrack(() => {
+				if (unread) {
+					if (splitReadsTried.has(tab.id)) return;
+					splitReadsTried.add(tab.id);
+					tabManager.takeUnread(tab.id);
+				}
+				void ensureEditable(tab.id).then((ok) => {
+					if (unread && !ok) tabManager.markTabUnread(tab.id);
+				});
+			});
+		}
+	});
+
+	/*
+	 * 분할 보기의 배치를 탭 줄에 알린다(`tabViewDrag`). 탭 줄은 제목 표시줄이나 옆 칸에 있어서
+	 * 문서 영역을 모른다.
+	 * - 두 보기의 자리: 끌려 온 탭이 놓일 곳. 분할이 닫혀 있으면 오른쪽 보기가 없고, 그때는
+	 *   분할하면 오른쪽 보기가 될 자리가 놓을 곳이다.
+	 * - 나눔 막대의 자리: 제목 표시줄의 탭 줄이 그 자리에서 좌우로 갈려, 각 보기의 탭이 자기 창 위에 온다.
+	 */
+	$effect(() => {
+		tabViewDrag.views = () => ({
+			left: mainViewEl?.getBoundingClientRect() ?? null,
+			right: (isSplit ? otherViewEl?.getBoundingClientRect() : null) ?? null,
+			ratio: tabManager.splitRatio,
+		});
+		return () => {
+			tabViewDrag.views = null;
+			tabViewDrag.drop = null;
+		};
+	});
+	$effect(() => {
+		const left = mainViewEl;
+		const right = otherViewEl;
+		if (!isSplit || !left || !right) return;
+		const measure = () => {
+			const edge = left.getBoundingClientRect().right;
+			tabViewDrag.splitEdge = { left: edge, width: right.getBoundingClientRect().left - edge };
+		};
+		measure();
+		// 막대를 끌거나, 창 크기가 바뀌거나, 옆 칸이나 고정된 목차가 생기면 두 보기의 폭이 바뀐다.
+		const observer = new ResizeObserver(measure);
+		observer.observe(left);
+		observer.observe(right);
+		return () => {
+			observer.disconnect();
+			tabViewDrag.splitEdge = null;
+		};
+	});
+
+	/*
+	 * 보기의 포커스는 화면의 포커스를 따라가고(`focusin`), 탭 줄을 눌러 보기가 바뀌면 반대로
+	 * 화면의 포커스를 옮겨 온다. 그러지 않으면 활성 탭은 이쪽인데 글자는 저쪽 편집기에 들어간다.
+	 */
+	$effect(() => {
+		const view = tabManager.focusedView;
+		void tabManager.activeTabId;
+		untrack(() => {
+			const departed = view === 'left' ? otherViewEl : mainViewEl;
+			if (departed?.contains(document.activeElement)) void tick().then(() => currentEditor()?.focus());
+		});
+	});
 
 
 
@@ -948,23 +1053,23 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	let panesShown: { tabId: string | null; shown: PanesShown } | null = null;
 
 	$effect.pre(() => {
-		const now = { tabId: tabManager.activeTabId, shown: { editor: hasEditorPane && !sourceOnly, viewer: showSource || hasPreviewPane } };
+		const now = { tabId: mainTab?.id ?? null, shown: { editor: mainIsEditing && !mainSourceOnly, viewer: mainSourceOnly || !mainIsEditing } };
 		untrack(() => {
 			const last = panesShown;
 			panesShown = now;
 			if (!last || last.tabId !== now.tabId) return paneSlider.settle();
 			const plan = planPaneSlide(last.shown, now.shown);
-			if (plan && layoutContainerEl && editorPaneEl && viewerPaneEl)
-				paneSlider.capture({ container: layoutContainerEl, editor: editorPaneEl, viewer: viewerPaneEl }, plan);
+			if (plan && mainPanesEl && editorPaneEl && viewerPaneEl)
+				paneSlider.capture({ container: mainPanesEl, editor: editorPaneEl, viewer: viewerPaneEl }, plan);
 		});
 	});
 
 	$effect(() => {
-		void isEditing;
+		void mainIsEditing;
 		void isSplit;
 		untrack(() => {
-			if (layoutContainerEl && editorPaneEl && viewerPaneEl)
-				paneSlider.play({ container: layoutContainerEl, editor: editorPaneEl, viewer: viewerPaneEl });
+			if (mainPanesEl && editorPaneEl && viewerPaneEl)
+				paneSlider.play({ container: mainPanesEl, editor: editorPaneEl, viewer: viewerPaneEl });
 		});
 	});
 
@@ -1275,7 +1380,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	});
 
 	$effect(() => {
-		if (markdownBody && !isEditing && !isSplit && tabManager.activeTabId) {
+		if (markdownBody && !isEditing && tabManager.activeTabId) {
 			tick().then(() => {
 				markdownBody?.focus({ preventScroll: true });
 			});
@@ -1303,10 +1408,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	}
 
 	function scrollPreviewToSyncPosition(position: ScrollSyncPosition) {
-		if (isSplit && sourcePane) {
-			sourcePane.syncScrollToPosition(position);
-			return;
-		}
 		if (!markdownBody) return;
 		const targetScroll = getPreviewScrollTopForSyncPosition(
 			markdownBody,
@@ -1479,18 +1580,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	let isScrolling = $state(false);
 	let scrollIdleTimer: ReturnType<typeof setTimeout>;
 
-	// Whether the reader's last input in the panes was outside the editor: in the
-	// preview, its outline or find bar. Only then is a preview scroll theirs for the
-	// editor to follow; one that arrives while they type is the browser keeping
-	// re-rendered content in place, and following it fought Monaco's cursor reveal on
-	// every keystroke (#1071). Input elsewhere, the title bar or a dialog, leaves it.
-	let previewLeads = true;
-	function noteInput(e: Event) {
-		const target = e.target as Node;
-		if (editorPaneEl?.contains(target)) previewLeads = false;
-		else if (layoutContainerEl?.contains(target)) previewLeads = true;
-	}
-
 	function handleScroll(e: Event) {
 		const target = e.target as HTMLElement;
 
@@ -1518,8 +1607,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 
 			followPreviewScroll(target);
 		}
-
-		if (previewLeads) syncEditorToPreviewScroll(target);
 	}
 
 	/**
@@ -1686,10 +1773,11 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	// `viewMode.pendingEditReveal`, spent the moment the editor exists.
 	$effect(() => {
 		const range = viewMode.pendingEditReveal;
-		if (!range || !editorPane) return;
+		const editor = currentEditor();
+		if (!range || !editor) return;
 
 		viewMode.pendingEditReveal = null;
-		editorPane.revealSourceRange(range.startLine, range.endLine);
+		editor.revealSourceRange(range.startLine, range.endLine);
 	});
 
 	/**
@@ -1726,7 +1814,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	 *
 	 * Watches every tab in the tab manager. For each tab that is dirty, has a
 	 * non-empty path (untitled files require an explicit Save dialog), and is
-	 * currently editable (edit-mode or split-mode), arms a per-tab debounce
+	 * currently editable (edit mode), arms a per-tab debounce
 	 * timer that calls saveSilently(tabId) when the typing pause exceeds
 	 * AUTO_SAVE_DEBOUNCE_MS.
 	 *
@@ -1757,7 +1845,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 			id: tab.id,
 			path: tab.path,
 			isDirty: tab.isDirty,
-			editable: tab.isEditing || tab.isSplit,
+			editable: tab.isEditing,
 			contentRef: tab.rawContent,
 			// Reactive too: clearing a conflict re-arms the timer on the next
 			// keystroke, so answering the bar resumes normal auto-save.
@@ -1983,14 +2071,21 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 			return;
 		}
 
-		await closeTabAndWindowIfLast(tabManager.activeTabId);
+		await closeTabInView(tabManager.activeTabId, tabManager.focusedView);
 	}
 
-	async function closeTabsWithConfirmation(tabIds: string[]) {
+	/** `view`는 분할 보기에서 메뉴를 연 탭 줄: 반대쪽에도 떠 있는 탭은 이쪽에서만 내린다. */
+	async function closeTabsWithConfirmation(tabIds: string[], view?: TabView) {
 		for (const tabId of tabIds) {
+			if (view && tabManager.detachFromView(tabId, view)) continue;
 			if (!(await canCloseTab(tabId))) return;
 			tabManager.closeTab(tabId);
 		}
+	}
+
+	/** 탭 메뉴가 보낸 탭. 분할 보기 밖의 메뉴는 탭 id만 보낸다. */
+	function tabRefOf(payload: string | TabRef): TabRef {
+		return typeof payload === 'string' ? { tabId: payload } : payload;
 	}
 
 	/**
@@ -2054,8 +2149,10 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	 *
 	 */
 	function showEditorContextMenu(e: MouseEvent) {
-		const source = !!(e.target as HTMLElement)?.closest('.source-pane');
-		const pane = source ? sourcePane : editorPane;
+		const target = e.target as HTMLElement | null;
+		const inOther = !!otherViewEl && !!target && otherViewEl.contains(target);
+		const source = inOther ? otherSourceOnly : !!target?.closest('.source-pane');
+		const pane = inOther ? otherPane : source ? sourcePane : editorPane;
 		if (!pane) return;
 		e.preventDefault();
 
@@ -2301,11 +2398,10 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		return {
 			mode,
 			osType: settings.osType,
-			isSplit: !!tabManager.activeTab?.isSplit,
 			overlayOpen: showSettings || modalState.show || promptModal.show || openFilePicker.state.show || showHome,
 			dialogOpen: modalState.show || promptModal.show || openFilePicker.state.show,
 			isEditing,
-			editorHasFocus: !!editorPaneEl && !!active && editorPaneEl.contains(active),
+			editorHasFocus: !!active && [editorPaneEl, otherViewEl].some((el) => el?.contains(active)),
 		};
 	}
 
@@ -2319,7 +2415,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		openNewWindow,
 		selectFile,
 		appExit,
-		toggleSplitView,
+		toggleSplitView: toggleSplit,
 		toggleLiveMode,
 		toggleEditView: switchEditorSurface,
 		saveContentAs,
@@ -2353,7 +2449,8 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		void menuRevision;
 		const model = buildMenuModel({
 			language: settings.language,
-			viewMode: activeTab ? viewModeOf(activeTab) : null,
+			viewMode: activeTab ? viewMode.currentViewMode(activeTab) : null,
+			splitOpen: isSplit,
 			liveMode,
 			hasEditorPane: hasEditorPane && !sourceOnly,
 			showToc: settings.showToc,
@@ -2371,7 +2468,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		const context = keyContext();
 		if (context.mode !== 'app' || context.dialogOpen) return;
 		if ('viewer' in action) return runViewerCommand(action.viewer);
-		if ('editor' in action) return (editorPane ?? sourcePane)?.runEditorAction(action.editor);
+		if ('editor' in action) return currentEditor()?.runEditorAction(action.editor);
 		switch (action.app) {
 			case 'check-updates':
 				return updateStore.openDialog();
@@ -2486,21 +2583,15 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		await Promise.all(others.map((window) => emitToWindow(window.label, 'merge-into', appWindow.label)));
 	}
 
-	function startDrag(e: MouseEvent, tabId: string | null) {
-		if (!tabId) return;
+	function startDrag(e: MouseEvent) {
 		e.preventDefault();
 		const startX = e.clientX;
-		const tab = tabManager.tabs.find((t) => t.id === tabId);
-		if (!tab) return;
-
-		const startRatio = tab.splitRatio ?? 0.5;
-		const containerWidth = window.innerWidth;
+		const startRatio = tabManager.splitRatio;
+		// 두 보기가 나눠 갖는 폭. 고정된 목차는 레이아웃의 안쪽 여백으로 자리를 잡으므로 뺀다.
+		const containerWidth = (mainViewEl?.offsetWidth ?? 0) + (otherViewEl?.offsetWidth ?? 0) || window.innerWidth;
 
 		const onMove = (moveEvent: MouseEvent) => {
-			tabManager.setSplitRatio(
-				tabId,
-				splitRatioAfterDrag(startRatio, startX, moveEvent.clientX, containerWidth, settings.splitEditorSide),
-			);
+			tabManager.setSplitRatio(splitRatioAfterDrag(startRatio, startX, moveEvent.clientX, containerWidth));
 		};
 
 		const onUp = () => {
@@ -2661,11 +2752,22 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 					handleUndoCloseTab();
 				}],
 				['menu-tab-close', async (event) => {
-					const tabId = event.payload as string;
-					await closeTabAndWindowIfLast(tabId);
+					const { tabId, view } = tabRefOf(event.payload);
+					await closeTabInView(tabId, view);
 				}],
 				['menu-tab-detach', (event) => {
 					handleDetach(event.payload as string);
+				}],
+				['menu-tab-move-view', async (event) => {
+					const { tabId, view, near, after } = event.payload as TabRef;
+					const before = tabManager.tabs.find((tab) => tab.id === tabId)?.view;
+					await moveToOtherView(tabId, view);
+					// 끌어서 놓은 탭은 놓은 자리로 간다. 옮기지 못했으면(편집할 수 없는 문서) 순서도 그대로 둔다.
+					const moved = tabManager.tabs.find((tab) => tab.id === tabId)?.view !== before;
+					if (moved && near !== undefined) tabManager.placeTab(tabId, near, after ?? true);
+				}],
+				['menu-tab-clone-view', (event) => {
+					void cloneToOtherView((event.payload as TabRef).tabId);
 				}],
 				['menu-tab-move', (event) => {
 					const { tabId, targetLabel } = event.payload as { tabId: string; targetLabel: string };
@@ -2682,17 +2784,18 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 					clearTimeout(identifyFlashTimer);
 					identifyFlashTimer = setTimeout(() => (identifyFlash = ''), 700);
 				}],
+				// 분할 보기에서 "다른 탭"과 "오른쪽 탭"은 메뉴를 연 탭 줄 안의 탭이다.
 				['menu-tab-close-others', async (event) => {
-					const tabId = event.payload as string;
-					const tabsToClose = tabManager.tabs.filter((t) => t.id !== tabId).map((t) => t.id);
-					await closeTabsWithConfirmation(tabsToClose);
+					const { tabId, view } = tabRefOf(event.payload);
+					const strip = view ? tabManager.tabsIn(view) : tabManager.tabs;
+					await closeTabsWithConfirmation(strip.filter((t) => t.id !== tabId).map((t) => t.id), view);
 				}],
 				['menu-tab-close-right', async (event) => {
-					const tabId = event.payload as string;
-					const index = tabManager.tabs.findIndex((t) => t.id === tabId);
+					const { tabId, view } = tabRefOf(event.payload);
+					const strip = view ? tabManager.tabsIn(view) : tabManager.tabs;
+					const index = strip.findIndex((t) => t.id === tabId);
 					if (index !== -1) {
-						const tabsToClose = tabManager.tabs.slice(index + 1).map((t) => t.id);
-						await closeTabsWithConfirmation(tabsToClose);
+						await closeTabsWithConfirmation(strip.slice(index + 1).map((t) => t.id), view);
 					}
 				}],
 			];
@@ -2715,18 +2818,24 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 						};
 						const overLeft = editorPane && editorPaneEl && contains(editorPaneEl);
 						const overRight = viewerPaneEl && contains(viewerPaneEl);
-						dragTarget = overLeft ? 'editor' : overRight ? 'preview' : null;
+						const overOther = !!otherViewEl && contains(otherViewEl);
+						dragTarget = overOther ? 'right' : overLeft ? 'editor' : overRight ? 'preview' : null;
 						if (overLeft) editorPane?.updateDragCaret(x,y);
 						else editorPane?.hideDragCaret();
 						if (overRight && sourcePane) sourcePane.updateDragCaret(x,y);
 						else sourcePane?.hideDragCaret();
+						if (overOther) otherPane?.updateDragCaret(x,y);
+						else otherPane?.hideDragCaret();
 					} else if (event.payload.type === 'drop') {
 						const { x, y } = event.payload.position;
 						const paths = event.payload.paths;
-						const dropEditor = dragTarget === 'preview' ? sourcePane : editorPane;
+						const dropEditor = dragTarget === 'right' ? otherPane : dragTarget === 'preview' ? sourcePane : editorPane;
 						editorPane?.hideDragCaret();
 						sourcePane?.hideDragCaret();
-						handleDrop(paths, dropEditor && dragTarget ? 'editor' : dragTarget, !!dropEditor, {
+						otherPane?.hideDragCaret();
+						// 분할 보기에서 떨어뜨린 파일은 포인터 아래의 보기에 열린다.
+						if (isSplit && dragTarget) tabManager.focusView(dragTarget === 'right' ? 'right' : 'left');
+						handleDrop(paths, dropEditor && dragTarget ? 'editor' : dragTarget === 'right' ? 'preview' : dragTarget, !!dropEditor, {
 							insert: (path) => dropEditor?.handleDroppedFile(path, x, y),
 							open: (path) => loadMarkdown(path),
 							unsupported: reportUnsupportedDrop,
@@ -2739,6 +2848,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 						dragTarget = null;
 						editorPane?.hideDragCaret();
 						sourcePane?.hideDragCaret();
+						otherPane?.hideDragCaret();
 					}
 				}),
 			);
@@ -2851,8 +2961,6 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		{isEditing}
 		ontabclick={() => (showHome = false)}
 		onresetZoom={() => settings.resetZoom()}
-		{isScrollSynced}
-		ontoggleSync={() => tabManager.activeTabId && tabManager.toggleScrollSync(tabManager.activeTabId)}
 		isFullWidth={settings.previewFullWidth}
 		ontoggleFullWidth={() => { settings.previewFullWidth = !settings.previewFullWidth; }}
 		theme={settings.theme}
@@ -2863,7 +2971,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		canGoForward={canGoForwardInFileHistory}
 		onback={() => navigateFileHistory('back')}
 		onforward={() => navigateFileHistory('forward')}
-		oncloseTab={closeTabAndWindowIfLast} />
+		oncloseTab={closeTabInView} />
 
 	<Settings show={showSettings} theme={settings.theme} onSetTheme={(t) => (settings.theme = t)} onclose={() => (showSettings = false)} />
 
@@ -2890,7 +2998,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 			showFolder={folderShown}
 			{showHome}
 			ontabclick={() => (showHome = false)}
-			oncloseTab={closeTabAndWindowIfLast}
+			oncloseTab={closeTabInView}
 			onopenEntry={openFolderEntry} />
 	{/if}
 
@@ -2928,9 +3036,9 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 				role="presentation">
 				<div class="layout-container" 
 					bind:this={layoutContainerEl}
-					class:split={isSplit} 
-					class:source-only={sourceOnly}
-					class:editing={isEditing} 
+					class:split={isSplit}
+					class:source-only={mainSourceOnly}
+					class:editing={mainIsEditing}
 					class:has-pinned-toc={isMarkdown && settings.pinnedToc && settings.showToc}
 					class:toc-on-left={isMarkdown && settings.tocSide === 'left'}
 					class:toc-on-right={isMarkdown && settings.tocSide === 'right'}
@@ -2939,90 +3047,92 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 					onpointerleave={() => { tocEdgeHovered = false; }}
 					role="presentation"
 					style="--toc-width: {settings.tocWidth}px; --pane-top-chrome: {paneTopChrome}px;">
+					{#snippet editorToolbar(target: () => EditorPane | null)}
+						<EditorToolbar
+							modifier={modifierFor(settings.osType)}
+							toolbarOrder={settings.editorToolbarOrder}
+							toolbarHidden={settings.editorToolbarHidden}
+							onaction={(actionId, payload) => target()?.runEditorAction(actionId, payload)}
+							ontoggleHide={() => { settings.showEditorToolbar = !settings.showEditorToolbar; }}
+							onshowTooltip={(e, text, shortcut, align) => {
+								const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+								tooltip = {
+									show: true,
+									text,
+									shortcut: shortcut || '',
+									html: '',
+									isFootnote: false,
+									x: align === 'right' ? rect.right + 8 : (align === 'left' ? rect.left - 8 : rect.left + rect.width / 2),
+									y: align === 'below' ? rect.bottom + 8 : rect.top - 8,
+									align: (align as any) || 'below'
+								};
+							}}
+							onhideTooltip={() => (tooltip.show = false)} />
+					{/snippet}
+
+					<!-- 왼쪽 보기. 분할이 닫혀 있으면 창 전체다. 포커스가 들어오면 이 보기의 탭이 활성 탭이 된다. -->
+					<div
+						bind:this={mainViewEl}
+						class="view main-view"
+						style:flex={isSplit ? tabManager.splitRatio : null}
+						onfocusin={() => tabManager.focusView('left')}
+						onpointerdowncapture={() => tabManager.focusView('left')}
+						role="presentation">
+					<div class="view-panes" bind:this={mainPanesEl}>
 					<!-- Editor Pane -->
-					<div bind:this={editorPaneEl} class="pane editor-pane" onfocusin={() => sourceFocused = false}
-						class:has-toc-toggle={isMarkdown && !settings.showToc && (!isSplit || settings.tocSide === 'left')}
-						style:flex={isSplit ? tabManager.activeTab.splitRatio : null}>
-						{#if hasEditorPane && !sourceOnly}
-							{#if settings.showEditorToolbar && editorLanguage === 'markdown'}
+					<div bind:this={editorPaneEl} class="pane editor-pane"
+						class:has-toc-toggle={isMarkdown && !settings.showToc && (!isSplit || settings.tocSide === 'left')}>
+						{#if mainTab && mainIsEditing && !mainSourceOnly && !isHomePath(mainTab.path)}
+							{#if settings.showEditorToolbar && mainLanguage === 'markdown'}
 								<div bind:clientHeight={editorToolbarHeight} transition:slide={{ duration: 150 }}>
-									<EditorToolbar
-										modifier={modifierFor(settings.osType)}
-										toolbarOrder={settings.editorToolbarOrder}
-										toolbarHidden={settings.editorToolbarHidden}
-										onaction={(actionId, payload) => editorPane?.runEditorAction(actionId, payload)}
-										ontoggleHide={() => { settings.showEditorToolbar = !settings.showEditorToolbar; }}
-										onshowTooltip={(e, text, shortcut, align) => {
-											const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-											tooltip = {
-												show: true,
-												text,
-												shortcut: shortcut || '',
-												html: '',
-												isFootnote: false,
-												x: align === 'right' ? rect.right + 8 : (align === 'left' ? rect.left - 8 : rect.left + rect.width / 2),
-												y: align === 'below' ? rect.bottom + 8 : rect.top - 8,
-												align: (align as any) || 'below'
-											};
-										}}
-										onhideTooltip={() => (tooltip.show = false)} />
+									{@render editorToolbar(() => editorPane)}
 								</div>
 							{/if}
-							{#key tabManager.activeTab.id}
+							{#key mainTab.id}
 								<Editor
-									tabId={tabManager.activeTab.id}
+									tabId={mainTab.id}
+									view="left"
+									focusOnMount={!otherFocused}
 									onswitchmode={switchEditorSurface}
 									onerror={message => addToast(message, 'error')}
 									bind:this={editorPane}
-									value={tabManager.activeTab.rawContent}
-									readOnly={editorReadOnly(tabManager.activeTab)}
-									language={editorLanguage}
+									value={mainTab.rawContent}
+									readOnly={editorReadOnly(mainTab)}
+									language={mainLanguage}
 									zoomLevel={settings.zoomLevel}
-									onscrollsync={handleEditorScrollSync}
-									oncursor={handleEditorCursor}
-									sharedCursor={settings.previewCursor ? viewMode.activeCursor : null} />
+									onscrollsync={position => { if (!otherFocused) handleEditorScrollSync(position); }}
+									oncursor={(line, column) => { if (!otherFocused) handleEditorCursor(line, column); }}
+									sharedCursor={!otherFocused && settings.previewCursor ? viewMode.activeCursor : null} />
 							{/key}
 						{/if}
 					</div>
-
-					<!-- Splitter -->
-					{#if isSplit}
-						<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-						<div class="split-bar" onmousedown={(e) => startDrag(e, tabManager.activeTabId)} onkeydown={handleSplitterKeyDown} role="separator" aria-orientation="vertical" tabindex="0"></div>
-					{/if}
 
 					<!-- Viewer Pane -->
 					<div 
 						bind:this={viewerPaneEl} 
 						bind:clientWidth={viewerWidth}
-						class="pane viewer-pane" class:source-pane={showSource} onfocusin={() => { if (showSource) sourceFocused = true; }}
-						style:flex={isSplit ? 1 - tabManager.activeTab.splitRatio : null}>
+						class="pane viewer-pane" class:source-pane={mainSourceOnly}>
 
-						{#if showSource}
-							{#if isSplit}
-								<div class="source-pane-heading">{t('menu.sourceEditor', settings.language)}</div>
-							{/if}
-							{#key tabManager.activeTab.id}
+						{#if mainTab && mainSourceOnly}
+							{#key mainTab.id}
 								<Editor
 									sourceMode
-									focusOnMount={sourceOnly}
-									tabId={tabManager.activeTab.id}
+									view="left"
+									focusOnMount={!otherFocused}
+									tabId={mainTab.id}
 									bind:this={sourcePane}
-									value={tabManager.activeTab.rawContent}
-									readOnly={editorReadOnly(tabManager.activeTab)}
-									language={editorLanguage}
+									value={mainTab.rawContent}
+									readOnly={editorReadOnly(mainTab)}
+									language={mainLanguage}
 									zoomLevel={settings.zoomLevel}
-									sharedCursor={viewMode.activeCursor}
+									sharedCursor={otherFocused ? null : viewMode.activeCursor}
 									onswitchmode={switchEditorSurface}
 									onerror={message => addToast(message, 'error')}
-									oncursor={(line, column) => { if (sourceOnly || sourceFocused) handleEditorCursor(line, column); }}
-									onscrollsync={position => {
-										if (isSplit && isScrollSynced) editorPane?.syncScrollToPosition(position);
-									}} />
+									oncursor={(line, column) => { if (!otherFocused) handleEditorCursor(line, column); }}
+									onscrollsync={position => { if (!otherFocused) handleEditorScrollSync(position); }} />
 							{/key}
 						{/if}
-						{#if !showSource}
+						{#if !mainSourceOnly}
 						<FindBar
 							bind:this={findBar}
 							bind:open={findOpen}
@@ -3031,7 +3141,7 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 							language={settings.language} />
 						{/if}
 
-							<div class="viewer-content" class:preview-hidden={showSource} inert={showSource}>
+							<div class="viewer-content" class:preview-hidden={mainSourceOnly} inert={mainSourceOnly}>
 								<article
 									bind:this={markdownBody}
 									contenteditable="false"
@@ -3183,6 +3293,50 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 							{/if}
 						</div>
 					</div>
+					</div>
+					</div>
+
+					{#if isSplit && otherTab}
+						<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+						<div class="split-bar" onmousedown={startDrag} onkeydown={handleSplitterKeyDown} role="separator" aria-orientation="vertical" tabindex="0"></div>
+
+						<!-- 오른쪽 보기. 편집기 하나를 띄운다: 미리보기는 창 하나를 통째로 쓰는 화면이라 분할 보기에는 없다. -->
+						<div
+							bind:this={otherViewEl}
+							class="view other-view"
+							style:flex={1 - tabManager.splitRatio}
+							onfocusin={() => tabManager.focusView('right')}
+							onpointerdowncapture={() => tabManager.focusView('right')}
+							role="presentation">
+							<div class="pane other-pane" class:source-pane={otherSourceOnly}
+								class:has-toc-toggle={isMarkdown && !settings.showToc && settings.tocSide === 'right'}>
+								{#if !otherSourceOnly && settings.showEditorToolbar && otherLanguage === 'markdown'}
+									<div bind:clientHeight={otherToolbarHeight} transition:slide={{ duration: 150 }}>
+										{@render editorToolbar(() => otherPane)}
+									</div>
+								{/if}
+								<!-- 편집 방식은 편집기를 만들 때 정해지므로 바뀌면 다시 만든다. -->
+								{#key `${otherTab.id}:${otherSourceOnly}`}
+									<Editor
+										tabId={otherTab.id}
+										view="right"
+										sourceMode={otherSourceOnly}
+										focusOnMount={otherFocused}
+										bind:this={otherPane}
+										value={otherTab.rawContent}
+										readOnly={editorReadOnly(otherTab)}
+										language={otherLanguage}
+										zoomLevel={settings.zoomLevel}
+										sharedCursor={otherFocused ? viewMode.activeCursor : null}
+										onswitchmode={switchEditorSurface}
+										onerror={message => addToast(message, 'error')}
+										oncursor={(line, column) => { if (otherFocused) handleEditorCursor(line, column); }}
+										onscrollsync={position => { if (otherFocused) handleEditorScrollSync(position); }} />
+								{/key}
+							</div>
+						</div>
+					{/if}
 
 					<!-- Unified TOC Support -->
 					{#if isMarkdown && !showHome}
@@ -3385,29 +3539,44 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		/>
 	{/if}
 
+	{#if tabViewDrag.drop?.box}
+		<!-- 끌고 있는 탭을 놓으면 차지할 자리. 면만 칠한다: 무슨 일이 일어날지는 자리가 말해 준다. -->
+		<div
+			class="view-drop-highlight"
+			style:left="{tabViewDrag.drop.box.left}px"
+			style:top="{tabViewDrag.drop.box.top}px"
+			style:width="{tabViewDrag.drop.box.width}px"
+			style:height="{tabViewDrag.drop.box.height}px"></div>
+	{/if}
+
 	{#if isDragging}
 		<div class="drag-overlay" role="presentation">
 			<div class="drag-zones" class:split={isSplit}>
-				{#if hasEditorPane && !sourceOnly}
+				{#if mainIsEditing && !mainSourceOnly}
 					<div class="drag-zone editor-zone" class:active={dragTarget === 'editor'}>
 								<div class="drag-message">
 									<span>{dropZoneLabel(dragPaths, 'editor') === 'embed' ? t('dragAndDrop.embed', settings.language) : t('dragAndDrop.open', settings.language)}</span>
 								</div>
 							</div>
 				{/if}
-				{#if showSource || !isEditing}
+				{#if mainSourceOnly || !mainIsEditing}
 					<div class="drag-zone viewer-zone" class:active={dragTarget === 'preview'}>
 								<div class="drag-message">
-									<span>{t(showSource && dropZoneLabel(dragPaths, 'editor') === 'embed' ? 'dragAndDrop.embed' : 'dragAndDrop.open', settings.language)}</span>
+									<span>{t(mainSourceOnly && dropZoneLabel(dragPaths, 'editor') === 'embed' ? 'dragAndDrop.embed' : 'dragAndDrop.open', settings.language)}</span>
 								</div>
 							</div>
+				{/if}
+				{#if isSplit}
+					<div class="drag-zone other-zone" class:active={dragTarget === 'right'}>
+						<div class="drag-message">
+							<span>{dropZoneLabel(dragPaths, 'editor') === 'embed' ? t('dragAndDrop.embed', settings.language) : t('dragAndDrop.open', settings.language)}</span>
+						</div>
+					</div>
 				{/if}
 			</div>
 		</div>
 	{/if}
 {/if}
-
-<svelte:window onwheelcapture={noteInput} onpointerdowncapture={noteInput} onkeydowncapture={noteInput} />
 
 <ContextMenu {...docContextMenu} onhide={() => (docContextMenu.show = false)} />
 
@@ -3788,6 +3957,32 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		border-radius: 12px;
 	}
 
+	.view-drop-highlight {
+		position: fixed;
+		/* 끌려 다니는 탭(10000) 아래, 나머지 화면 위. */
+		z-index: 9000;
+		box-sizing: border-box;
+		pointer-events: none;
+		background: color-mix(in srgb, var(--color-accent-fg) 14%, transparent);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent-fg) 45%, transparent);
+		animation: view-drop-in 0.12s ease-out;
+		/* 한 자리에서 다른 자리로 넘어갈 때 면이 미끄러져 간다. */
+		transition: left 0.12s ease, top 0.12s ease, width 0.12s ease, height 0.12s ease;
+	}
+
+	@keyframes view-drop-in {
+		from {
+			opacity: 0;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.view-drop-highlight {
+			animation: none;
+			transition: none;
+		}
+	}
+
 	.drag-zone.active {
 		background: color-mix(in srgb, var(--color-accent-fg) 8%, transparent);
 		border-color: color-mix(in srgb, var(--color-accent-fg) 30%, transparent);
@@ -3882,25 +4077,52 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 		overflow: hidden;
 	}
 
+	/*
+	 * 분할 보기: 보기 둘이 나란히 놓이고, 창(편집기, 원문/미리보기)의 전환은 보기 안에서 일어난다.
+	 * 분할이 닫혀 있으면 왼쪽 보기 하나가 레이아웃을 채운다.
+	 */
+	.view {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+		position: relative;
+	}
+
+	.view-panes {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		position: relative;
+		overflow: hidden;
+	}
+
+	.other-pane {
+		flex: 1;
+		height: auto;
+		min-height: 0;
+	}
+
 	/* View Mode */
-	.layout-container:not(.split):not(.editing) .editor-pane {
+	.layout-container:not(.editing) .editor-pane {
 		width: 0 !important;
 		flex: 0 !important;
 		opacity: 0;
 	}
 
-	.layout-container:not(.split):not(.editing) .viewer-pane {
+	.layout-container:not(.editing) .viewer-pane {
 		width: 100%;
 		flex: 1 !important;
 	}
 
 	/* Edit Mode */
-	.layout-container:not(.split).editing .editor-pane {
+	.layout-container.editing .editor-pane {
 		width: 100%;
 		flex: 1 !important;
 	}
 
-	.layout-container:not(.split).editing .viewer-pane {
+	.layout-container.editing .viewer-pane {
 		width: 0 !important;
 		flex: 0 !important;
 		opacity: 0;
@@ -3908,32 +4130,60 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 
 	.viewer-content.preview-hidden { display: none; }
 	.layout-container.source-only .editor-pane { display: none; }
-	.layout-container.source-only:not(.split).editing .source-pane { width: 100%; opacity: 1; flex: 1 !important; }
-	.source-pane-heading {
-		flex: none;
-		height: var(--pane-top-chrome, 0px);
-		min-height: 28px;
-		display: flex;
-		align-items: center;
-		padding-inline: 16px;
-		font-size: 12px;
-		color: var(--color-fg-muted);
-		border-bottom: 1px solid var(--color-border-muted);
-	}
-	.toc-on-right .source-pane { --editor-inset-right: 44px; }
-	.source-only.toc-on-left .source-pane { --editor-inset-left: 44px; }
+	.layout-container.source-only.editing .viewer-pane.source-pane { width: 100%; opacity: 1; flex: 1 !important; }
+	/* 접힌 목차 버튼은 레이아웃의 가장자리에 뜬다. 분할 보기에서 오른쪽 가장자리는 오른쪽 창의 것이다. */
+	.layout-container:not(.split).toc-on-right .viewer-pane.source-pane { --editor-inset-right: 44px; }
+	.source-only.toc-on-left .viewer-pane.source-pane { --editor-inset-left: 44px; }
+	.toc-on-right .other-pane.has-toc-toggle { --editor-inset-right: 44px; }
 
+	/*
+	 * 나눔 막대. 보이는 것은 1px 선이고, 잡는 자리는 양옆으로 4px씩 더 넓다.
+	 * 포인터를 올리거나 끄는 동안, 그리고 키보드로 고르면 강조색 선이 그 위에 나타난다.
+	 */
 	.split-bar {
-		width: 4px;
+		flex: none;
+		width: 1px;
+		height: 100%;
 		background: var(--color-border-default);
 		cursor: col-resize;
 		position: relative;
 		z-index: 100;
-		transition: background 0.2s;
+		outline: none;
 	}
 
-	.split-bar:hover {
+	.split-bar::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: -4px;
+		right: -4px;
+	}
+
+	.split-bar::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: -1px;
+		right: -1px;
 		background: var(--color-accent-fg);
+		opacity: 0;
+		pointer-events: none;
+		/* 지나가는 포인터에는 반응하지 않도록 조금 늦게 나타난다. */
+		transition: opacity 0.15s ease 0.12s;
+	}
+
+	.split-bar:hover::after,
+	.split-bar:active::after,
+	.split-bar:focus-visible::after {
+		opacity: 1;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.split-bar::after {
+			transition: none;
+		}
 	}
 
 	@keyframes fadeIn {

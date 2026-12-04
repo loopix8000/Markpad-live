@@ -52,6 +52,8 @@ export type MenuState = {
 	readonly language: LanguageCode;
 	/** The active tab's mode, or null with no tab open. */
 	readonly viewMode: ViewMode | null;
+	/** 분할 보기가 열려 있는지. */
+	readonly splitOpen: boolean;
 	readonly liveMode: boolean;
 	/** The editor is on screen, so the Format items have somewhere to act. */
 	readonly hasEditorPane: boolean;
@@ -102,7 +104,6 @@ export function buildMenuModel(state: MenuState): MenuNode[] {
 		enabled,
 		...(shortcutId ? { accelerator: acceleratorOf(shortcutId) } : {}),
 	});
-	const split = state.viewMode === 'split';
 
 	return [
 		{
@@ -198,9 +199,8 @@ export function buildMenuModel(state: MenuState): MenuNode[] {
 			kind: 'submenu',
 			text: t('menu.view', lang),
 			items: [
-				// ⌘E does nothing in split view (`toggleEditView`), so neither does this.
-				check(t('menu.editMode', lang), { viewer: 'toggle-edit-view' }, split || state.viewMode === 'edit', 'view-toggle-edit', !split),
-				check(t('menu.splitView', lang), { viewer: 'toggle-split-view' }, split, 'view-toggle-split'),
+				check(t('menu.editMode', lang), { viewer: 'toggle-edit-view' }, state.viewMode === 'edit', 'view-toggle-edit'),
+				check(t('menu.splitView', lang), { viewer: 'toggle-split-view' }, state.splitOpen, 'view-toggle-split'),
 				check(t('menu.autoReload', lang), { viewer: 'toggle-live-mode' }, state.liveMode, 'view-toggle-live'),
 				separator,
 				check(t('menu.tableOfContents', lang), { app: 'toggle-toc' }, state.showToc),

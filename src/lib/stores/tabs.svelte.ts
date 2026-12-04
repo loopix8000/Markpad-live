@@ -23,6 +23,15 @@ export function createsItsFile(tab: Pick<Tab, 'path' | 'createsFile'>): boolean 
 	return tab.createsFile === tab.path;
 }
 
+/** 탭이 놓이는 보기. 분할 보기를 열면 왼쪽이 `left`, 오른쪽이 `right`다. */
+export type TabView = 'left' | 'right';
+
+const VIEWS: readonly TabView[] = ['left', 'right'];
+
+export function oppositeView(view: TabView): TabView {
+	return view === 'left' ? 'right' : 'left';
+}
+
 export interface Tab {
 	id: string;
 	path: string;
@@ -124,6 +133,18 @@ export interface Tab {
 	isEditing: boolean;
 	sourceOnly?: boolean;
 	/**
+	 * 탭이 놓인 보기. 반대쪽 화면으로 옮기면 이 값이 바뀌고, 반대쪽에도 열면(복제) `both`가 되어
+	 * 한 버퍼를 양쪽에 띄운다. 탭을 하나 더 만들지 않는 까닭은 `claimPath`가 적어 둔 대로다:
+	 * 한 파일에 버퍼가 둘이면 서로의 저장을 덮어쓴다. `right`나 `both`인 탭이 하나라도 있으면
+	 * 분할 보기가 열린다(`TabManager.splitOpen`).
+	 */
+	view: TabView | 'both';
+	/**
+	 * 복제된 탭(`view === 'both'`)이 오른쪽 보기에서 원문 편집으로 떠 있는지. 왼쪽은 `sourceOnly`가
+	 * 정한다. 한쪽 보기에만 있는 탭은 `sourceOnly` 하나만 쓴다. `TabManager.sourceOnlyIn` 참고.
+	 */
+	sourceOnlyOther?: boolean;
+	/**
 	 * Back/forward navigation, not undo — despite sitting next to three text
 	 * buffers. The entries are file PATHS this tab has shown (see
 	 * `navigate` below and tabHistory.ts), and `historyIndex` is the current
@@ -208,9 +229,6 @@ export interface Tab {
 	 */
 	scrollHistory: number[];
 	scrollFuture: number[];
-	isSplit: boolean;
-	splitRatio: number;
-	isScrollSynced: boolean;
 	/**
 	 * Which folds in THIS document the reader has changed their mind about.
 	 * The entries are the fold keys `foldState.ts` assigns while the preview
@@ -349,7 +367,7 @@ type TabFields = Pick<Tab, 'id' | 'path' | 'title' | 'history' | 'historyIndex' 
 	Partial<
 		Pick<
 			Tab,
-			'rawContent' | 'isEditing' | 'sourceOnly' | 'scrollTop' | 'scrollPercentage' | 'anchorLine' | 'isSplit' | 'splitRatio' | 'isScrollSynced' | 'pathKey'
+			'rawContent' | 'isEditing' | 'sourceOnly' | 'scrollTop' | 'scrollPercentage' | 'anchorLine' | 'view' | 'pathKey'
 		>
 	>;
 
@@ -375,9 +393,7 @@ function makeTab(fields: TabFields): Tab {
 		anchorLine: asRendererLine(0),
 		scrollHistory: [],
 		scrollFuture: [],
-		isSplit: false,
-		splitRatio: 0.5,
-		isScrollSynced: false,
+		view: 'left',
 		foldOverrides: new Set<string>(),
 		isTruncated: false,
 		unread: false,
@@ -387,7 +403,16 @@ function makeTab(fields: TabFields): Tab {
 
 class TabManager {
 	tabs = $state<Tab[]>([]);
-	activeTabId = $state<string | null>(null);
+	/**
+	 * 보기마다 고른 탭. 분할 보기에서는 두 탭이 함께 화면에 있고, 포커스가 있는 보기의 탭이
+	 * 활성 탭(`activeTabId`)이다. 창의 나머지(목차, 저장, 제목 표시줄)는 활성 탭만 보므로
+	 * 보기 사이의 포커스 이동은 그쪽에서 탭 전환과 같다.
+	 */
+	private activeIds = $state<Record<TabView, string | null>>({ left: null, right: null });
+	/** 포커스가 있는 보기. 분할 보기가 닫혀 있으면 늘 `left`이다. */
+	focusedView = $state<TabView>('left');
+	/** 분할 보기에서 왼쪽 보기가 차지하는 폭의 비율. 탭이 아니라 창의 값이다. */
+	splitRatio = $state(0.5);
 	/**
 	 * The tab the tab bar should flash (#1087: a link middle-clicked to a file
 	 * already open here). A fresh object per request, so flashing the same tab
@@ -396,30 +421,40 @@ class TabManager {
 	flashedTab = $state<{ id: string; at: number } | null>(null);
 	windowTag = $state<{ name: string; color: string; pinned: boolean } | null>(null);
 
-	/**
-	 * The sticky "does a new split start scroll-locked" answer, stored as
-	 * `settings.splitScrollSync` and named here for the tab code that seeds a
-	 * split from it — `Tab.isScrollSynced` is the per-tab value, and the two
-	 * names being different is the point.
-	 *
-	 * It used to be a `$state` here with a bare `localStorage.setItem` beside
-	 * it. One key and one write, so it could not clobber its neighbours the way
-	 * the three writers #618 collected did — but nothing listened for `storage`,
-	 * so a second window kept its own answer until it was restarted, while every
-	 * other preference synced live. Reaching through the settings store is what
-	 * makes it a persisted entry like the rest: compare-and-set on write, and
-	 * the store's own `storage` listener folding in what the siblings did.
-	 */
-	get splitScrollSyncPreference(): boolean {
-		return settings.splitScrollSync;
+	get activeTabId(): string | null {
+		return this.activeIds[this.focusedView];
 	}
 
-	set splitScrollSyncPreference(value: boolean) {
-		settings.splitScrollSync = value;
+	/** `null`은 어느 보기에도 고른 탭이 없다는 뜻이다. 그 밖에는 `setActive`와 같다. */
+	set activeTabId(id: string | null) {
+		if (id === null) {
+			this.activeIds = { left: null, right: null };
+			this.focusedView = 'left';
+		} else {
+			this.setActive(id);
+		}
 	}
 
 	get activeTab() {
 		return this.tabs.find((t) => t.id === this.activeTabId);
+	}
+
+	/** 오른쪽 보기에 탭이 있으면 분할 보기가 열린 것이다. */
+	get splitOpen(): boolean {
+		return this.tabs.some((t) => t.view !== 'left');
+	}
+
+	tabsIn(view: TabView): Tab[] {
+		return this.tabs.filter((t) => t.view === view || t.view === 'both');
+	}
+
+	activeIdIn(view: TabView): string | null {
+		return this.activeIds[view];
+	}
+
+	activeTabIn(view: TabView): Tab | undefined {
+		const id = this.activeIds[view];
+		return id === null ? undefined : this.tab(id);
 	}
 
 	private tab(id: string) {
@@ -467,6 +502,11 @@ class TabManager {
 			...extra,
 			windowTag: this.windowTag,
 			activeTabId: this.activeTabId,
+			// 분할 보기가 열려 있을 때만 쓴다. `activeTabId`는 포커스가 있는 보기의 탭이라
+			// 이 값을 모르는 이전 버전도 그대로 읽는다.
+			...(this.splitOpen && {
+				split: { ratio: this.splitRatio, focused: this.focusedView, left: this.activeIds.left, right: this.activeIds.right },
+			}),
 			tabs: this.tabs
 				// A tab still to create its file, untouched, has nothing to restore:
 				// the next launch would only fail to read it.
@@ -477,9 +517,8 @@ class TabManager {
 					title: t.title,
 					isEditing: t.isEditing,
 					...(t.sourceOnly && { sourceOnly: true }),
-					isSplit: t.isSplit,
-					splitRatio: t.splitRatio,
-					isScrollSynced: t.isScrollSynced,
+					...(t.view !== 'left' && { view: t.view }),
+					...(t.view === 'both' && t.sourceOnlyOther && { sourceOnlyOther: true }),
 					scrollTop: t.scrollTop,
 					scrollPercentage: t.scrollPercentage,
 					// Not `t.anchorLine`: a tab left in edit-only mode in the
@@ -542,19 +581,27 @@ class TabManager {
 						anchorLine: asRendererLine(typeof saved.anchorLine === 'number' ? saved.anchorLine : 0),
 						// `scrollHistory`, `scrollFuture` and `foldOverrides` start empty:
 						// not persisted — see serializeState.
-						isSplit: saved.isSplit === true,
-						splitRatio: typeof saved.splitRatio === 'number' ? saved.splitRatio : 0.5,
-						isScrollSynced: saved.isScrollSynced === true,
+						view: saved.view === 'right' || saved.view === 'both' ? saved.view : 'left',
 						hasReplacementChars: false,
 						encoding: 'UTF-8',
 					}),
 				);
+				if (saved.view === 'both' && saved.sourceOnlyOther === true) restored[restored.length - 1].sourceOnlyOther = true;
 			}
 
 			this.tabs = restored;
-			this.activeTabId = restored.some((t) => t.id === data.activeTabId)
-				? data.activeTabId
-				: restored[0]?.id ?? null;
+			const active = restored.some((t) => t.id === data.activeTabId) ? (data.activeTabId as string) : null;
+			const split = data.split && typeof data.split === 'object' ? data.split : {};
+			const savedIn = (view: TabView) => {
+				const inView = this.tabsIn(view);
+				return inView.find((t) => t.id === split[view])?.id ?? inView[0]?.id ?? null;
+			};
+			this.activeIds = { left: savedIn('left'), right: savedIn('right') };
+			this.focusedView = split.focused === 'right' && this.activeIds.right !== null ? 'right' : 'left';
+			if (typeof split.ratio === 'number') this.setSplitRatio(split.ratio);
+			// 분할 정보가 없는 스냅숏(이전 버전, 분할을 닫고 쓴 것)은 `activeTabId` 하나만 있다.
+			if (active !== null && this.activeIds[this.focusedView] !== active) this.setActive(active);
+			this.settleViews();
 			// Every tab that was open is gone, replaced wholesale — the one tab
 			// removal in this file that never calls `closeTab`.
 			this.releaseEditorsOfRemovedTabs();
@@ -671,6 +718,7 @@ class TabManager {
 				title: filename,
 				rawContent,
 				...createFileHistory(path),
+				view: this.focusedView,
 				hasReplacementChars: false,
 				encoding: 'UTF-8',
 				pathKey,
@@ -693,6 +741,7 @@ class TabManager {
 					t('tabs.untitled', settings.language),
 				),
 				isEditing: settings.newFileDefaultMode,
+				view: this.focusedView,
 				// Empty, as `addHomeTab` below already had it. This used to be
 				// `[content]` — a PATH list seeded with the new buffer's text, which
 				// is `''` and so looked harmless, and was not: see
@@ -748,6 +797,7 @@ class TabManager {
 		// The payload carries the path as the source window had it, not its
 		// identity, so this first claim compares literally.
 		this.claimPath(tab.path, tab.id);
+		tab.view = this.focusedView;
 		this.tabs.push(tab);
 		this.activeTabId = tab.id;
 		// A transferred tab is never read from disk here — its buffer came with
@@ -769,9 +819,8 @@ class TabManager {
 		const index = this.tabs.findIndex((t) => t.id === id);
 		if (index === -1) return;
 
-		if (this.activeTabId === id) {
-			const fallback = this.tabs[index + 1] || this.tabs[index - 1];
-			this.activeTabId = fallback ? fallback.id : null;
+		for (const view of VIEWS) {
+			if (this.activeIds[view] === id) this.activeIds[view] = this.neighbourIn(view, id);
 		}
 
 		const tab = this.tabs[index];
@@ -779,6 +828,7 @@ class TabManager {
 			this.recentlyClosed.push(tab.path);
 		}
 		this.tabs.splice(index, 1);
+		this.settleViews();
 		this.releaseEditorsOfRemovedTabs();
 	}
 
@@ -792,8 +842,117 @@ class TabManager {
 		this.flashedTab = { id, at: Date.now() };
 	}
 
-	setActive(id: string) {
-		this.activeTabId = id;
+	/**
+	 * 탭을 고르고 그 탭이 놓인 보기로 포커스를 옮긴다. 양쪽에 떠 있는 탭은 `view`가 가리키는
+	 * 쪽에서, `view`가 없으면 지금 포커스가 있는 쪽에서 고른다.
+	 */
+	setActive(id: string, view?: TabView) {
+		const tab = this.tab(id);
+		const target = !tab ? this.focusedView : tab.view === 'both' ? (view ?? this.focusedView) : tab.view;
+		this.activeIds[target] = id;
+		this.focusedView = target;
+	}
+
+	/** 포커스를 다른 보기로 옮긴다. 비어 있는 보기로는 옮기지 않는다. */
+	focusView(view: TabView) {
+		if (this.activeIds[view] !== null && this.tabsIn(view).length > 0) this.focusedView = view;
+	}
+
+	/** `view`에서 `id` 다음으로 고를 탭: 그 보기의 오른쪽 이웃, 없으면 왼쪽 이웃. */
+	private neighbourIn(view: TabView, id: string): string | null {
+		const inView = this.tabsIn(view);
+		const index = inView.findIndex((t) => t.id === id);
+		if (index === -1) return this.activeIds[view];
+		return (inView[index + 1] ?? inView[index - 1])?.id ?? null;
+	}
+
+	/**
+	 * 보기를 바꾼 뒤의 뒷정리. 왼쪽 보기가 비면 오른쪽 보기가 왼쪽이 되고(노트패드++처럼 빈 보기는
+	 * 닫힌다), 오른쪽 보기가 비면 분할이 닫힌다. 고른 탭이 그 보기를 떠났으면 남은 탭 중 첫 탭을 고른다.
+	 * `null`은 건드리지 않는다: 탭이 있어도 고른 탭이 없는 창은 원래 있는 상태다(`addTab`의 `activate`).
+	 */
+	private settleViews() {
+		if (!this.tabs.some((t) => t.view !== 'right')) {
+			for (const tab of this.tabs) tab.view = 'left';
+			this.activeIds = { left: this.activeIds.right, right: null };
+		}
+		for (const view of VIEWS) {
+			const inView = this.tabsIn(view);
+			const id = this.activeIds[view];
+			if (id !== null && !inView.some((t) => t.id === id)) this.activeIds[view] = inView[0]?.id ?? null;
+		}
+		if (!this.splitOpen || this.activeIds[this.focusedView] === null) this.focusedView = 'left';
+	}
+
+	/**
+	 * 탭을 `view`로 옮긴다. 양쪽에 떠 있던 탭이면 `view` 쪽만 남긴다.
+	 * 왼쪽 보기의 마지막 탭을 오른쪽으로 옮기면 왼쪽이 비어 `settleViews`가 되돌린다.
+	 */
+	moveToView(id: string, view: TabView) {
+		const tab = this.tab(id);
+		if (!tab || tab.view === view) return;
+		const left = oppositeView(view);
+		if (this.activeIds[left] === id) this.activeIds[left] = this.neighbourIn(left, id);
+		if (tab.view === 'both' && view === 'right') tab.sourceOnly = tab.sourceOnlyOther;
+		tab.sourceOnlyOther = undefined;
+		tab.view = view;
+		this.activeIds[view] = id;
+		this.focusedView = view;
+		this.settleViews();
+	}
+
+	/** 탭을 반대쪽 보기에도 띄운다. 버퍼는 하나라서 양쪽 편집이 바로 맞춰진다. */
+	cloneToOtherView(id: string) {
+		const tab = this.tab(id);
+		if (!tab || tab.view === 'both') return;
+		const target = oppositeView(tab.view);
+		// 새로 뜨는 쪽은 원래 쪽의 편집 방식으로 시작한다.
+		tab.sourceOnlyOther = tab.sourceOnly;
+		tab.view = 'both';
+		this.activeIds[target] = id;
+		this.focusedView = target;
+	}
+
+	/**
+	 * `view`의 탭 줄에서 탭을 닫는다. 반대쪽에도 떠 있는 탭이면 그쪽에 남기고 true를 돌려준다.
+	 * false면 버퍼를 닫아야 하는 탭이라 호출한 쪽이 저장 여부를 묻고 `closeTab`을 부른다.
+	 */
+	detachFromView(id: string, view: TabView): boolean {
+		const tab = this.tab(id);
+		if (!tab || tab.view !== 'both') return false;
+		// `moveToView`와 달리 포커스는 닫은 쪽에 남는다: 그 보기의 이웃 탭이 대신 뜬다.
+		if (this.activeIds[view] === id) this.activeIds[view] = this.neighbourIn(view, id);
+		if (view === 'left') tab.sourceOnly = tab.sourceOnlyOther;
+		tab.sourceOnlyOther = undefined;
+		tab.view = oppositeView(view);
+		this.settleViews();
+		return true;
+	}
+
+	/** 분할 보기를 닫는다. 오른쪽 보기의 탭은 왼쪽으로 돌아가고 보던 탭이 그대로 활성 탭이다. */
+	closeSplit() {
+		if (!this.splitOpen) return;
+		const active = this.activeTabId;
+		const sourceOnly = this.activeTab ? this.sourceOnlyIn(this.activeTab, this.focusedView) : false;
+		for (const tab of this.tabs) {
+			if (tab.id === active) tab.sourceOnly = sourceOnly;
+			tab.sourceOnlyOther = undefined;
+			tab.view = 'left';
+		}
+		this.activeIds = { left: active, right: null };
+		this.focusedView = 'left';
+	}
+
+	/** `view`에서 이 탭이 원문 편집으로 떠 있는지. 복제된 탭은 보기마다 따로 가진다. */
+	sourceOnlyIn(tab: Pick<Tab, 'view' | 'sourceOnly' | 'sourceOnlyOther'>, view: TabView): boolean {
+		return (tab.view === 'both' && view === 'right' ? tab.sourceOnlyOther : tab.sourceOnly) === true;
+	}
+
+	setSourceOnlyIn(id: string, view: TabView, sourceOnly: boolean) {
+		const tab = this.tab(id);
+		if (!tab) return;
+		if (tab.view === 'both' && view === 'right') tab.sourceOnlyOther = sourceOnly;
+		else tab.sourceOnly = sourceOnly;
 	}
 
 	updateTabContent(id: string, content: string) {
@@ -1024,38 +1183,28 @@ class TabManager {
 		if (tab) tab.anchorLine = line;
 	}
 
-	toggleSplit(id: string) {
-		const tab = this.tab(id);
-		if (tab) {
-			this.setSplitEnabled(id, !tab.isSplit);
-		}
+	setSplitRatio(ratio: number) {
+		this.splitRatio = Math.max(0.1, Math.min(0.9, ratio));
 	}
 
-	setSplitEnabled(id: string, enabled: boolean) {
+	/**
+	 * 탭을 `anchorId` 탭의 앞이나 뒤에 둔다. `anchorId`가 `null`이면 그 탭이 놓인 보기의 탭 줄 끝이다.
+	 * 탭을 끌어 반대쪽 보기에 놓았을 때 쓴다: 탭 줄 위에 놓으면 가리킨 자리로, 문서 위에 놓으면 줄 끝으로 간다.
+	 */
+	placeTab(id: string, anchorId: string | null, after = true) {
 		const tab = this.tab(id);
 		if (!tab) return;
-
-		tab.isSplit = enabled;
-		if (enabled) {
-			tab.isScrollSynced = this.splitScrollSyncPreference;
-		} else {
-			this.splitScrollSyncPreference = tab.isScrollSynced;
+		let anchor = anchorId;
+		let behind = after;
+		if (anchor === null) {
+			const view = tab.view === 'both' ? this.focusedView : tab.view;
+			anchor = this.tabsIn(view).filter((t) => t.id !== id).at(-1)?.id ?? null;
+			behind = true;
 		}
+		if (anchor === null || anchor === id || !this.tab(anchor)) return;
+		const [moved] = this.tabs.splice(this.tabs.findIndex((t) => t.id === id), 1);
+		this.tabs.splice(this.tabs.findIndex((t) => t.id === anchor) + (behind ? 1 : 0), 0, moved);
 	}
-
-	setSplitRatio(id: string, ratio: number) {
-		const tab = this.tab(id);
-		if (tab) tab.splitRatio = Math.max(0.1, Math.min(0.9, ratio));
-	}
-
-	toggleScrollSync(id: string) {
-		const tab = this.tab(id);
-		if (tab) {
-			tab.isScrollSynced = !tab.isScrollSynced;
-			this.splitScrollSyncPreference = tab.isScrollSynced;
-		}
-	}
-
 
 	reorderTabs(fromIndex: number, toIndex: number) {
 		if (fromIndex === toIndex) return;
@@ -1064,17 +1213,19 @@ class TabManager {
 	}
 
 	cycleTab(direction: 'next' | 'prev') {
-		if (this.tabs.length < 2) return;
-		const currentIndex = this.tabs.findIndex(t => t.id === this.activeTabId);
+		// 분할 보기에서는 포커스가 있는 보기의 탭 줄 안에서 돈다.
+		const tabs = this.tabsIn(this.focusedView);
+		if (tabs.length < 2) return;
+		const currentIndex = tabs.findIndex(t => t.id === this.activeTabId);
 		if (currentIndex === -1) return;
 
 		let nextIndex: number;
 		if (direction === 'next') {
-			nextIndex = (currentIndex + 1) % this.tabs.length;
+			nextIndex = (currentIndex + 1) % tabs.length;
 		} else {
-			nextIndex = (currentIndex - 1 + this.tabs.length) % this.tabs.length;
+			nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
 		}
-		this.activeTabId = this.tabs[nextIndex].id;
+		this.setActive(tabs[nextIndex].id, this.focusedView);
 	}
 
 	/** Save As, rename on disk, or an untitled tab picking up the file it loads. */

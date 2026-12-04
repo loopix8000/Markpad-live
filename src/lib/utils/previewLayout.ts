@@ -2,8 +2,7 @@ import type { ExportAppearance, ExportContext } from './export';
 import { fontFamilyValue } from './fontFamily.js';
 import { t, type LanguageCode } from './i18n.js';
 import { getPreviewContentWidth } from './previewWidth.js';
-import type { SplitEditorSide } from './splitPanes.js';
-import { isTocOverhanging, type TocSide } from './tocOverlay.js';
+import { isTocOverhanging } from './tocOverlay.js';
 
 const HIGHLIGHT_COLORS: Record<string, string> = {
 	default: 'color-mix(in srgb, var(--color-accent-fg) 40%, transparent)',
@@ -40,13 +39,11 @@ export function previewAppearanceFrom(settings: PreviewAppearanceSettings): Expo
 export type PreviewLayoutSettings = {
 	previewMaxWidth: unknown;
 	previewFullWidth: boolean;
-	tocSide: TocSide;
-	splitEditorSide: SplitEditorSide;
 	tocWidth: number;
 };
 
 /** `zoom` is the content zoom, which scales the preview's measure with its text (#1071). */
-export type PreviewView = { isEditing: boolean; isSplit: boolean; viewerWidth: number; zoom?: number };
+export type PreviewView = { isEditing: boolean; viewerWidth: number; zoom?: number };
 
 /**
  * The preview's measure and whether the outline covers it. Both come from the
@@ -62,8 +59,6 @@ export function previewLayout(settings: PreviewLayoutSettings, view: PreviewView
 		maxWidthCss: contentWidth === null ? '100%' : `${contentWidth}px`,
 		isOverhanging: isTocOverhanging({
 			...view,
-			tocSide: settings.tocSide,
-			splitEditorSide: settings.splitEditorSide,
 			isFullWidth: settings.previewFullWidth,
 			previewContentWidth: contentWidth,
 			tocWidth: settings.tocWidth,

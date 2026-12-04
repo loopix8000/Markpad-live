@@ -1504,21 +1504,6 @@ body {
 	background-color: var(--color-canvas-subtle);
 }
 
-.split-bar {
-	width: 4px;
-	height: 100%;
-	background-color: var(--color-border-default);
-	cursor: col-resize;
-	z-index: 10;
-	transition: background-color 0.2s;
-	flex-shrink: 0;
-}
-
-.split-bar:hover,
-.split-bar:active {
-	background-color: var(--color-accent-fg);
-}
-
 /*
  * A tab switch draws the new tab's layout without animating it.
  * `MarkdownViewer.svelte` adds `tab-switching` to `.layout-container`, forces a

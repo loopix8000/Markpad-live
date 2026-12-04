@@ -1,8 +1,8 @@
 import { observeFoldLayout, type FoldLayoutObservation } from './foldLayout.js';
 
-/** The preview pane is on screen outside edit mode, and in split view. */
-export function previewPaneShown(isEditing: boolean, isSplit: boolean): boolean {
-	return !isEditing || isSplit;
+/** The preview pane is on screen outside edit mode. */
+export function previewPaneShown(isEditing: boolean): boolean {
+	return !isEditing;
 }
 
 /**

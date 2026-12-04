@@ -288,9 +288,6 @@ describe('one tab per file', () => {
 			scrollTop: 0,
 			scrollPercentage: 0,
 			anchorLine: asRendererLine(0),
-			isSplit: false,
-			splitRatio: 0.5,
-			isScrollSynced: false,
 			hasReplacementChars: false,
 			encoding: 'UTF-8',
 			history: ['/notes/shared.md'],
@@ -324,7 +321,7 @@ describe('one tab per file', () => {
 });
 
 /** What `take_command_line_open` answers, per path: what a command line asked. */
-const commandLine = new Map<string, { mode: 'preview' | 'editor' | 'split' | null; missing: boolean }>();
+const commandLine = new Map<string, { mode: 'preview' | 'editor' | null; missing: boolean }>();
 
 describe('path identity on a case-folding volume', () => {
 	beforeAll(() => {
@@ -740,9 +737,6 @@ describe('path identity on a case-folding volume', () => {
 			scrollTop: 0,
 			scrollPercentage: 0,
 			anchorLine: asRendererLine(0),
-			isSplit: false,
-			splitRatio: 0.5,
-			isScrollSynced: false,
 			hasReplacementChars: false,
 			encoding: 'UTF-8',
 			history: ['/notes/a.md'],
@@ -1431,11 +1425,8 @@ describe('tab transfer races', () => {
 					originalContent: 'old',
 					isDirty: false,
 					isEditing: false,
-					isSplit: false,
-					isScrollSynced: false,
 					hasReplacementChars: false,
 					encoding: 'UTF-8',
-					splitRatio: 0.5,
 					scrollTop: 0,
 					scrollPercentage: 0,
 					anchorLine: 0,
@@ -1490,11 +1481,8 @@ describe('tab transfer races', () => {
 		originalContent: 'old',
 		isDirty: false,
 		isEditing: false,
-		isSplit: false,
-		isScrollSynced: false,
 		hasReplacementChars: false,
 		encoding: 'UTF-8',
-		splitRatio: 0.5,
 		scrollTop: 0,
 		scrollPercentage: 0,
 		anchorLine: 0,
@@ -1777,9 +1765,6 @@ describe('tabs the store builds', () => {
 			scrollTop: 0,
 			scrollPercentage: 0,
 			anchorLine: asRendererLine(0),
-			isSplit: false,
-			splitRatio: 0.5,
-			isScrollSynced: false,
 			hasReplacementChars: false,
 			encoding: 'UTF-8',
 			history: [],

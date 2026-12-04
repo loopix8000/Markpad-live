@@ -518,17 +518,6 @@ export class SettingsStore {
 	tocFollows = $state<'scroll' | 'cursor'>('scroll');
 	/** Whether a click in the preview places the tab's cursor, drawn there (#799). */
 	previewCursor = $state(false);
-	/**
-	 * Whether a newly split tab starts with its panes scroll-locked.
-	 *
-	 * A preference, not a tab's state: `Tab.isScrollSynced` is the per-tab
-	 * answer, lives in the window-state snapshot, and is what the title bar
-	 * toggles. This is the sticky default the last toggle left behind, which
-	 * `TabManager.splitScrollSyncPreference` seeds the next split from — one
-	 * scalar shared by every tab and every window, so it belongs here with the
-	 * rest of them rather than in the tab store that reads it.
-	 */
-	splitScrollSync = $state(false);
 	/** Auto-Reload: a clean tab follows its file on disk. On by default, as in VS Code. */
 	liveMode = $state(true);
 	openFileMode = $state<OpenFileMode>(DEFAULT_OPEN_FILE_MODE);
@@ -584,8 +573,6 @@ export class SettingsStore {
 	theme = $state<ThemeSetting>(DEFAULT_THEME);
 	pinnedToc = $state(false);
 	tocSide = $state<'left' | 'right'>('left');
-	// 분할 보기의 왼쪽은 라이브 문서, 오른쪽은 Markdown 원문이다.
-	readonly splitEditorSide = 'left' as const;
 	tocWidth = $state(TOC_WIDTH_RANGE.default);
 	/**
 	 * Where the open documents are listed (#884): across the title bar, or as
@@ -968,7 +955,6 @@ export function createSettingsPersistence(): PersistedSetting<SettingsStore>[] {
 		booleanSetting('preview.newlineBreaks', (s) => s.previewNewlineBreaks, (s, v) => { s.previewNewlineBreaks = v; }),
 		booleanSetting('editor.showWhitespace', (s) => s.showWhitespace, (s, v) => { s.showWhitespace = v; }),
 		booleanSetting('editor.stickyScroll', (s) => s.stickyScroll, (s, v) => { s.stickyScroll = v; }),
-		booleanSetting('editor.splitScrollSync', (s) => s.splitScrollSync, (s, v) => { s.splitScrollSync = v; }),
 		booleanSetting('editor.liveMode', (s) => s.liveMode, (s, v) => { s.liveMode = v; }),
 		booleanSetting('editor.showToc', (s) => s.showToc, (s, v) => { s.showToc = v; }),
 		stringSetting('editor.highlightColor', (s) => s.highlightColor, (s, v) => { s.highlightColor = v; }),

@@ -57,9 +57,7 @@ describe('lossy decode save guard', () => {
 			editorViewState: null,
 			scrollPercentage: 0,
 			anchorLine: asRendererLine(0),
-			isSplit: false,
-			splitRatio: 0.5,
-			isScrollSynced: false,
+			view: 'left',
 			hasReplacementChars: true,
 			encoding: 'UTF-8',
 			scrollHistory: [],
@@ -119,7 +117,6 @@ describe('save from reading mode', () => {
 	const READING: KeyContext = {
 		mode: 'app',
 		osType: 'windows',
-		isSplit: false,
 		overlayOpen: false,
 		dialogOpen: false,
 		isEditing: false,
@@ -130,18 +127,12 @@ describe('save from reading mode', () => {
 	const MOD_S = { key: 's', code: 'KeyS', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false };
 
 	test('Ctrl+S is not gated on the editor being visible', () => {
-		// The defect was a `if (isEditing || isSplit)` around the branch. Asked as a
-		// question rather than matched as text: all four combinations of the two
-		// flags must answer `'save'`, so no guard over either of them can come back
-		// without failing here.
+		// The defect was a guard on the editor being on screen around the branch.
+		// Asked as a question rather than matched as text: both answers to
+		// `isEditing` must give `'save'`, so no such guard can come back without
+		// failing here.
 		for (const isEditing of [false, true]) {
-			for (const isSplit of [false, true]) {
-				assert.equal(
-					viewerCommandFor(MOD_S, { ...READING, isEditing, isSplit }),
-					'save',
-					`isEditing=${isEditing} isSplit=${isSplit}`,
-				);
-			}
+			assert.equal(viewerCommandFor(MOD_S, { ...READING, isEditing }), 'save', `isEditing=${isEditing}`);
 		}
 	});
 
@@ -201,8 +192,8 @@ describe('auto-save debounce', () => {
 describe('unsaved recovery', () => {
 	const document: TransferableTab = {
 		path: '', title: 'Untitled', rawContent: 'unsaved text', originalContent: '',
-		isDirty: true, isEditing: true, isSplit: false, isScrollSynced: true,
-		hasReplacementChars: false, encoding: 'utf-8', splitRatio: 0.5,
+		isDirty: true, isEditing: true,
+		hasReplacementChars: false, encoding: 'utf-8',
 		scrollTop: 0, scrollPercentage: 0, anchorLine: asRendererLine(1),
 		historyIndex: 0, history: [],
 	};
@@ -255,7 +246,8 @@ describe('unsaved recovery', () => {
 		]);
 		const dirtyId = target.tabs[1].id;
 		const consumed = restoreRecords(target, [
-			['main', JSON.stringify([{ ...document, path: '/notes.md', originalContent: 'saved', isEditing: false, isSplit: true }])],
+			// 이전 버전이 쓴 기록에는 없앤 분할 필드가 남아 있다. 그대로 읽히고 버려져야 한다.
+			['main', JSON.stringify([{ ...document, path: '/notes.md', originalContent: 'saved', isEditing: false, isSplit: true, isScrollSynced: true, splitRatio: 0.3 }])],
 			['window-2', JSON.stringify([{ ...document, path: '/other.md', rawContent: 'another unsaved copy' }, document])],
 		], 'main', (error) => { throw error; });
 		assert.deepEqual(consumed, ['window-2']);
@@ -265,7 +257,7 @@ describe('unsaved recovery', () => {
 		assert.equal(target.tabs[1].originalContent, 'saved');
 		assert.equal(target.tabs[1].isDirty, true);
 		assert.equal(target.tabs[1].isEditing, true);
-		assert.equal(target.tabs[1].isSplit, false);
+		assert.ok(!('isSplit' in target.tabs[1]));
 	});
 
 	test('a corrupt record of another window is reported, skipped, and left unconsumed', () => {
@@ -441,7 +433,9 @@ describe('open file mode', () => {
 	test('a stored choice is honoured, and anything else is not', () => {
 		assert.equal(resolveOpenFileMode('preview', null), 'preview');
 		assert.equal(resolveOpenFileMode('editor', null), 'editor');
-		assert.equal(resolveOpenFileMode('split', null), 'split');
+		assert.equal(resolveOpenFileMode('source', null), 'source');
+		// 없앤 옛 보기(라이브와 원문을 나란히)를 고른 설정은 기본값으로 연다.
+		assert.equal(resolveOpenFileMode('split', null), DEFAULT_OPEN_FILE_MODE);
 
 		// A value from a newer version, or a hand-edited one.
 		assert.equal(resolveOpenFileMode('wysiwyg', null), DEFAULT_OPEN_FILE_MODE);
@@ -462,7 +456,7 @@ describe('open file mode', () => {
 		// Otherwise a reader who upgrades, picks "preview", and relaunches gets
 		// "editor" back — the old key is still sitting in localStorage saying true.
 		assert.equal(resolveOpenFileMode('preview', 'true'), 'preview');
-		assert.equal(resolveOpenFileMode('split', 'true'), 'split');
+		assert.equal(resolveOpenFileMode('source', 'true'), 'source');
 	});
 });
 

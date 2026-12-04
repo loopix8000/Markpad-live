@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { type Tab, tabManager } from '../stores/tabs.svelte.js';
+	import { type Tab, type TabView, tabManager } from '../stores/tabs.svelte.js';
 	import ContextMenu, { type ContextMenuItem } from './ContextMenu.svelte';
 	import { commands } from '../bindings.js';
 	import { emitToWindow } from '../windowEvents.js';
@@ -12,7 +12,7 @@
 	import { windowDisplay, type ViewerWindowEntry } from '../utils/viewerWindows.js';
 	import { tabMenuItems } from '../utils/tabContextMenu.js';
 
-	let { tab, folderSuffix, isActive, onclick, onclose, vertical = false } = $props<{
+	let { tab, folderSuffix, isActive, onclick, onclose, vertical = false, view } = $props<{
 		tab: Tab;
 		/**
 		 * The containing folder, when another tab in this window holds a
@@ -26,6 +26,8 @@
 		onclose: (e: MouseEvent) => void;
 		/** Drawn as a full-width row of the tab column rather than a chip in the strip (#884). */
 		vertical?: boolean;
+		/** 분할 보기에서 이 탭이 그려진 탭 줄의 보기. */
+		view?: TabView;
 	}>();
 
 	let tabContextMenu = $state<{
@@ -111,6 +113,7 @@
 			y: e.clientY,
 			items: tabMenuItems({
 				tab,
+				view,
 				language: currentLang,
 				osType: settings.osType,
 				tabCount: tabManager.tabs.length,

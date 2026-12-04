@@ -30,11 +30,10 @@ const TITLEBAR_TOOLBAR_ACTIONS: TitlebarToolbarAction[] = [
 	{ id: 'toc', labelKey: 'settings.toolbarToc', fallbackName: 'Show/Hide Table of Contents', sample: 'T', defaultPlacement: 'menu' },
 	{ id: 'fullWidth', labelKey: 'menu.fullWidth', fallbackName: 'Full Width', sample: 'W', defaultPlacement: 'bar' },
 	{ id: 'live', labelKey: 'menu.autoReload', fallbackName: 'Auto-Reload', sample: 'L', defaultPlacement: 'bar', hintKey: 'settings.toolbarDiskFileOnly' },
-	{ id: 'sync', labelKey: 'menu.syncScroll', fallbackName: 'Sync Scroll', sample: 'S', defaultPlacement: 'bar', hintKey: 'settings.toolbarSplitOnly' },
 	{ id: 'editorToolbar', labelKey: 'tooltip.editorToolbar', fallbackName: 'Editor Toolbar', sample: 'TB', defaultPlacement: 'bar', hintKey: 'settings.toolbarEditOrSplit' },
 	// Last on the bar: the bar is right-aligned, so only buttons to the right of
 	// the group can move it, and none come and go with the mode (#806).
-	{ id: 'viewMode', labelKey: 'settings.toolbarViewSwitcher', fallbackName: 'View Switcher', sample: 'P|S|E', defaultPlacement: 'bar', hintKey: 'settings.toolbarViewModes' },
+	{ id: 'viewMode', labelKey: 'settings.toolbarViewSwitcher', fallbackName: 'View Switcher', sample: 'L|S', defaultPlacement: 'bar', hintKey: 'settings.toolbarViewModes' },
 	{ id: 'find', labelKey: 'menu.find', fallbackName: 'Find', sample: 'F', defaultPlacement: 'menu' },
 	{ id: 'zen', labelKey: 'menu.zenMode', fallbackName: 'Zen Mode', sample: 'Z', defaultPlacement: 'menu' },
 	{ id: 'tabs', labelKey: 'settings.toolbarTabs', fallbackName: 'Show/Hide Tab Bar', sample: 'Tab', defaultPlacement: 'menu' },
@@ -75,10 +74,9 @@ function migrateLegacyViewOrder(order: readonly string[]): readonly string[] {
 	return order.flatMap((id) => (id === slot ? ['viewMode'] : LEGACY_VIEW_IDS.includes(id) ? [] : [id]));
 }
 
-export type ViewMode = 'preview' | 'split' | 'edit' | 'source';
+export type ViewMode = 'preview' | 'edit' | 'source';
 
-export function viewModeOf(tab: { isEditing: boolean; isSplit: boolean; sourceOnly?: boolean }): ViewMode {
-	if (tab.isSplit) return 'split';
+export function viewModeOf(tab: { isEditing: boolean; sourceOnly?: boolean }): ViewMode {
 	if (tab.isEditing && tab.sourceOnly) return 'source';
 	return tab.isEditing ? 'edit' : 'preview';
 }
@@ -157,7 +155,6 @@ export type TitlebarActionContext = {
 	hasActiveTab: boolean;
 	showHome: boolean;
 	currentFile: string;
-	isSplit: boolean;
 	isEditing: boolean;
 	sourceOnly?: boolean;
 	zoomLevel?: number;
@@ -206,15 +203,12 @@ export function visibleTitlebarActionIds(context: TitlebarActionContext): string
 			if (context.currentFile) {
 				list.push('live');
 			}
-			if (context.isSplit) {
-				list.push('sync');
-			}
 			list.push('viewMode');
 		}
 		// Every mode: the button routes like Mod+F, to Monaco's find when no
 		// preview is on screen.
 		if (isMarkdown) list.push('find');
-		if (isMarkdown && (context.isSplit || (context.isEditing && !context.sourceOnly))) {
+		if (isMarkdown && context.isEditing && !context.sourceOnly) {
 			list.push('editorToolbar');
 		}
 		list.push('zen');

@@ -75,11 +75,11 @@ export function createExternalChange(options: ExternalChangeOptions) {
 	/**
 	 * The last auto-save a tab gets before it stops being auto-saveable.
 	 *
-	 * Shared by the two ways out of an editable pane (leaving edit mode,
-	 * closing split view). It is NOT a condition of the switch: the view
+	 * Called on the way out of an editable pane (leaving edit mode). It is NOT a
+	 * condition of the switch: the view
 	 * changes whether or not the write succeeds, and nothing here asks the
 	 * user anything. The only reason it exists is that the background debounce
-	 * requires `isEditing || isSplit` (see the auto-save effect), so the tab is
+	 * requires `isEditing` (see the auto-save effect), so the tab is
 	 * about to lose its scheduled writer while still dirty — a user who asked
 	 * for "save automatically" would otherwise be left with edits that no timer
 	 * is going to flush.

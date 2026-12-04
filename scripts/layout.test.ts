@@ -212,28 +212,25 @@ describe('scroll sync section mapping', () => {
 });
 
 describe('split pane ratio', () => {
-	test('the editor grows when the bar moves away from it, whichever side it is on', () => {
-		// Editor on the left: rightward travel is more editor.
-		assert.equal(splitRatioAfterMove(0.5, 0.1, 'left'), 0.6);
-		assert.equal(splitRatioAfterMove(0.5, -0.1, 'left'), 0.4);
-
-		// Editor on the right: the same motion has to mean the opposite, because
-		// the ratio is the editor's share and the editor is now on the far side.
-		assert.equal(splitRatioAfterMove(0.5, 0.1, 'right'), 0.4);
-		assert.equal(splitRatioAfterMove(0.5, -0.1, 'right'), 0.6);
+	test('the left view grows when the bar moves right', () => {
+		// 비율은 왼쪽 보기의 몫이다.
+		assert.equal(splitRatioAfterMove(0.5, 0.1), 0.6);
+		assert.equal(splitRatioAfterMove(0.5, -0.1), 0.4);
 	});
 
-	test('both splitter routes take the direction from the same place', () => {
-		// A splitter that follows the pointer one way and the arrow keys the other
-		// is invisible until someone swaps the panes.
-		for (const side of ['left', 'right'] as const) {
-			const dragged = splitRatioAfterDrag(0.5, 400, 450, 1000, side);
-			const keyed = splitRatioAfterKey(0.5, 'ArrowRight', side)!;
-			assert.equal(Math.sign(dragged - 0.5), Math.sign(keyed - 0.5), side);
-			assert.equal(Math.sign(keyed - 0.5), side === 'left' ? 1 : -1, side);
-			assert.equal(Math.sign(splitRatioAfterKey(0.5, 'ArrowLeft', side)! - 0.5), -Math.sign(keyed - 0.5), side);
-		}
-		assert.equal(splitRatioAfterKey(0.5, 'Enter', 'left'), null);
+	test('both splitter routes move the same way', () => {
+		// A splitter that follows the pointer one way and the arrow keys the other.
+		const dragged = splitRatioAfterDrag(0.5, 400, 450, 1000);
+		const keyed = splitRatioAfterKey(0.5, 'ArrowRight')!;
+		assert.equal(dragged, 0.55);
+		assert.equal(Math.sign(dragged - 0.5), Math.sign(keyed - 0.5));
+		assert.equal(Math.sign(splitRatioAfterKey(0.5, 'ArrowLeft')! - 0.5), -1);
+		assert.equal(splitRatioAfterKey(0.5, 'Enter'), null);
+	});
+
+	test('a drag is measured against the area being split, not the window', () => {
+		// 고정된 목차나 탭 칸이 창의 일부를 차지하면 두 보기가 나눠 갖는 폭은 창보다 좁다.
+		assert.equal(splitRatioAfterDrag(0.5, 400, 500, 500), 0.7);
 	});
 });
 
@@ -638,61 +635,21 @@ describe('outline overlay placement', () => {
 		isFullWidth: false,
 	};
 
-	const reading = { isEditing: false, isSplit: false, splitEditorSide: 'left' } as const;
-	const editingOnly = { isEditing: true, isSplit: false, splitEditorSide: 'left' } as const;
-	const split = { isEditing: true, isSplit: true, splitEditorSide: 'left' } as const;
-	const splitSwapped = { ...split, splitEditorSide: 'right' } as const;
+	const reading = { isEditing: false } as const;
+	const editing = { isEditing: true } as const;
 
-	test('the pane under the outline follows from the panes that are rendered', () => {
-		// One pane on screen fills the container and holds both edges, so the side
-		// the outline is pinned to cannot change the answer.
-		assert.equal(isTocOverPreview({ ...reading, tocSide: 'left' }), true);
-		assert.equal(isTocOverPreview({ ...reading, tocSide: 'right' }), true);
-
-		assert.equal(isTocOverPreview({ ...split, tocSide: 'left' }), false);
-		assert.equal(isTocOverPreview({ ...split, tocSide: 'right' }), true);
-
+	test('the pane under the outline follows from the pane that is rendered', () => {
+		// One pane fills the layout and holds both edges, so the side the outline
+		// is pinned to cannot change the answer. 분할 보기의 두 창은 모두 편집기라서
+		// 편집 중과 같은 답이다.
+		assert.equal(isTocOverPreview(reading), true);
 		// The viewer pane is `flex: 0` here — neither side lands on the preview.
-		assert.equal(isTocOverPreview({ ...editingOnly, tocSide: 'left' }), false);
-		assert.equal(isTocOverPreview({ ...editingOnly, tocSide: 'right' }), false);
-	});
-
-	test('swapping the split panes moves the outline onto the other one', () => {
-		// The reason this cannot be read off the DOM: `splitEditorSide` reverses
-		// the row with `flex-direction`, so the editor is still the first child
-		// while the preview is the one on the left.
-		assert.equal(isTocOverPreview({ ...splitSwapped, tocSide: 'left' }), true);
-		assert.equal(isTocOverPreview({ ...splitSwapped, tocSide: 'right' }), false);
-
-		// Nothing else has two panes to order, so nothing else moves.
-		for (const mode of [reading, editingOnly]) {
-			for (const tocSide of ['left', 'right'] as const) {
-				assert.equal(
-					isTocOverPreview({ ...mode, splitEditorSide: 'right', tocSide }),
-					isTocOverPreview({ ...mode, splitEditorSide: 'left', tocSide }),
-				);
-			}
-		}
-	});
-
-	test('a swapped split hands the gutter test the pane that actually has a gutter', () => {
-		// The outline is pinned left and the preview is now the left pane, so the
-		// preview's gutter is what decides — the same question the unswapped
-		// right-side case asks, and the opposite of what the unswapped left-side
-		// case answers.
-		const swappedLeft = { ...DEFAULTS, ...splitSwapped, tocSide: 'left' } as const;
-		assert.equal(isTocOverhanging({ ...swappedLeft, viewerWidth: 1400 }), false);
-		assert.equal(isTocOverhanging({ ...swappedLeft, viewerWidth: 1000 }), true);
-
-		// Unswapped, the same outline sits on the editor, which has no gutter to
-		// lend at any width.
-		const unswappedLeft = { ...DEFAULTS, ...split, tocSide: 'left' } as const;
-		assert.equal(isTocOverhanging({ ...unswappedLeft, viewerWidth: 1400 }), true);
+		assert.equal(isTocOverPreview(editing), false);
 	});
 
 	test('in reading mode the gutter decides, and the default one is not wide enough', () => {
 		const at = (viewerWidth: number) =>
-			isTocOverhanging({ ...DEFAULTS, ...reading, tocSide: 'left', viewerWidth });
+			isTocOverhanging({ ...DEFAULTS, ...reading, viewerWidth });
 
 		// 240 > (W - 880) / 2  ⟺  W < 1360. This is the finding in #176: the
 		// unpinned outline covers the text in any window narrower than that, which
@@ -708,7 +665,6 @@ describe('outline overlay placement', () => {
 			isTocOverhanging({
 				...DEFAULTS,
 				...reading,
-				tocSide: 'left',
 				isFullWidth: true,
 				previewContentWidth: null,
 				viewerWidth: 3000,
@@ -721,37 +677,20 @@ describe('outline overlay placement', () => {
 		// The regression #176 turns on: `viewerWidth` is 0 while the viewer pane is
 		// collapsed, so the old expression fell through to "no overlap" and the
 		// panel sat on the code with no shadow to say so.
-		assert.equal(
-			isTocOverhanging({ ...DEFAULTS, ...editingOnly, tocSide: 'left', viewerWidth: 0 }),
-			true,
-		);
-		assert.equal(
-			isTocOverhanging({ ...DEFAULTS, ...editingOnly, tocSide: 'right', viewerWidth: 0 }),
-			true,
-		);
-		// Split view is the same defect wearing a different hat: the outline is over
-		// the editor, but the measurement was taken from the preview.
-		assert.equal(
-			isTocOverhanging({ ...DEFAULTS, ...split, tocSide: 'left', viewerWidth: 2000 }),
-			true,
-		);
-		// The right-hand side in split view really is over the preview, so it goes
-		// back to arithmetic.
-		assert.equal(
-			isTocOverhanging({ ...DEFAULTS, ...split, tocSide: 'right', viewerWidth: 2000 }),
-			false,
-		);
+		assert.equal(isTocOverhanging({ ...DEFAULTS, ...editing, viewerWidth: 0 }), true);
+		// However wide the hidden preview would be: the outline is over the editor.
+		assert.equal(isTocOverhanging({ ...DEFAULTS, ...editing, viewerWidth: 2000 }), true);
 	});
 
 	test('a narrow preview keeps the floor at 50px rather than going negative', () => {
 		// (600 - 880) / 2 is negative; without the floor any outline would count as
 		// overhanging, including one narrower than the panel it is compared with.
 		assert.equal(
-			isTocOverhanging({ ...DEFAULTS, ...reading, tocSide: 'left', viewerWidth: 600, tocWidth: 40 }),
+			isTocOverhanging({ ...DEFAULTS, ...reading, viewerWidth: 600, tocWidth: 40 }),
 			false,
 		);
 		assert.equal(
-			isTocOverhanging({ ...DEFAULTS, ...reading, tocSide: 'left', viewerWidth: 600, tocWidth: 60 }),
+			isTocOverhanging({ ...DEFAULTS, ...reading, viewerWidth: 600, tocWidth: 60 }),
 			true,
 		);
 	});

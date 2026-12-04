@@ -7,7 +7,6 @@ import Toc from '../src/lib/components/Toc.svelte';
 import { collapsedFoldsAround, type FoldHost, revealFold, toggleFold, toggleFoldFromClick } from '../src/lib/utils/foldState.js';
 import { runeProps } from './runeProps.svelte.js';
 import { observeFoldLayout, type FoldLayoutObservation } from '../src/lib/utils/foldLayout.js';
-import { splitRatioAfterMove } from '../src/lib/utils/splitPanes.js';
 import { previewLayout } from '../src/lib/utils/previewLayout.js';
 import { dismissesToc, nearTocEdge, TOC_EDGE_BAND, tocAutoCollapses } from '../src/lib/utils/tocOverlay.js';
 import { followFoldLayout, previewPaneShown } from '../src/lib/utils/foldLayoutEffect.svelte.js';
@@ -17,131 +16,263 @@ import { followPreviewPatch } from '../src/lib/utils/previewPatchEffect.svelte.j
 import { refreshesPreviewCache } from '../src/lib/utils/previewRefresh.js';
 import { showsHomeScreen } from '../src/lib/utils/homeTab.js';
 
-describe('split scroll-sync preference', async () => {
+describe('split view', async () => {
 	/*
-	 * `editor.splitScrollSync` — the sticky "does a new split start scroll-locked"
-	 * answer — was the last localStorage write outside `writeStoredSetting`. The
-	 * tab store read it in its constructor and wrote it with a bare
-	 * `localStorage.setItem`.
+	 * 노트패드++ 방식의 분할 보기. 탭마다 놓인 보기(`main` 왼쪽, `other` 오른쪽)가 있고, 보기마다
+	 * 고른 탭이 따로 있다. 활성 탭은 포커스가 있는 보기의 탭이다. 같은 문서를 양쪽에 띄우는
+	 * "복제"는 탭을 하나 더 만들지 않고 한 탭을 두 보기에 둔다: 한 파일에 버퍼가 둘이면
+	 * 서로의 저장을 덮어쓴다(`claimPath`).
 	 *
-	 * That is the milder half of the defect #618 collected the other three writers
-	 * for: one key and one write, so it could not clobber its neighbours the way a
-	 * whole-snapshot write did. What it still had was the other half — no `storage`
-	 * listener. Markpad opens several windows, each a separate webview over one
-	 * shared localStorage, so flipping scroll sync in window A left window B
-	 * seeding its next split from its own construction-time answer until it was
-	 * restarted, while every preference beside it synced live.
-	 *
-	 * It is a preference, not tab state: `Tab.isScrollSynced` is the per-tab value
-	 * (it lives in the window-state snapshot and is what the title bar toggles),
-	 * and this is the one scalar every tab and every window seeds from. So it now
-	 * lives in `SettingsStore` with the rest of them, and `TabManager` exposes it
-	 * under its tab-side name.
-	 *
-	 * This runs under vitest so the runes are the compiler's: `$effect` really
-	 * tracks, `flushSync()` really runs the write effects, and jsdom's
-	 * `localStorage` and `window` are real. Only the Tauri backend is stubbed.
+	 * vitest에서 돈다: 룬이 컴파일러의 것이어야 `$state`로 둔 보기 상태가 실제처럼 움직인다.
 	 */
 	(window as any).__TAURI_INTERNALS__ = {
 		metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
 		invoke: (cmd: string) => Promise.resolve(cmd === 'get_os_type' ? 'macos' : null),
 	};
 
-	const { createSettingsPersistence, settings, writeStoredSetting } = await import('../src/lib/stores/settings.svelte.js');
 	const { tabManager } = await import('../src/lib/stores/tabs.svelte.js');
 
-	const KEY = 'editor.splitScrollSync';
-
-	/** jsdom does not fire `storage` for writes made by this same document. */
-	function dispatchStorage(key: string | null, newValue: string | null) {
-		window.dispatchEvent(new StorageEvent('storage', { key, newValue, storageArea: localStorage }));
-	}
-
-	function reset() {
+	/** 탭을 차례로 연다. 마지막 탭이 활성 탭이다. */
+	function open(...names: string[]): string[] {
 		tabManager.closeAll();
-		settings.splitScrollSync = false;
-		// The write effects and the `storage` listener are only live once flushed.
-		flushSync();
+		return names.map((name) => tabManager.addTab(`/notes/${name}.md`, `# ${name}`));
 	}
+	const titles = (view: 'left' | 'right') => tabManager.tabsIn(view).map((tab) => tab.title);
+	const tabOf = (id: string) => tabManager.tabs.find((tab) => tab.id === id)!;
 
-	/** A split tab, the way the app reaches one. */
-	function splitTab(path: string) {
-		tabManager.addTab(path, `# ${path}`);
-		const id = tabManager.activeTabId!;
-		tabManager.setSplitEnabled(id, true);
-		return { id, tab: () => tabManager.tabs.find((candidate) => candidate.id === id)! };
-	}
-
-	test('the split scroll-sync preference is a persisted setting like every other one', () => {
-		const entry = createSettingsPersistence().find((candidate) => candidate.key === KEY);
-		assert.ok(entry, `${KEY} is not in createSettingsPersistence, so nothing syncs or validates it`);
+	test('a window starts unsplit, with every tab in the left view', () => {
+		const [, b] = open('a', 'b');
+		assert.equal(tabManager.splitOpen, false);
+		assert.deepEqual(titles('left'), ['a.md', 'b.md']);
+		assert.deepEqual(titles('right'), []);
+		assert.equal(tabManager.focusedView, 'left');
+		assert.equal(tabManager.activeTabId, b);
+		// 비어 있는 보기로는 포커스가 가지 않는다.
+		tabManager.focusView('right');
+		assert.equal(tabManager.focusedView, 'left');
 	});
 
-	test('a stored preference survives a restart and seeds the next split', () => {
-		reset();
-		localStorage.setItem(KEY, 'true');
-		dispatchStorage(KEY, 'true');
+	test('moving a tab opens the split and gives each view its own tab', () => {
+		const [, b, c] = open('a', 'b', 'c');
+		tabManager.moveToView(c, 'right');
 
-		const { tab } = splitTab('/notes/restored.md');
-		assert.equal(tab().isScrollSynced, true);
+		assert.equal(tabManager.splitOpen, true);
+		assert.deepEqual(titles('left'), ['a.md', 'b.md']);
+		assert.deepEqual(titles('right'), ['c.md']);
+		// 옮긴 탭을 따라 포커스가 가고, 떠난 보기는 이웃 탭을 띄운다.
+		assert.equal(tabManager.focusedView, 'right');
+		assert.equal(tabManager.activeTabId, c);
+		assert.equal(tabManager.activeIdIn('left'), b);
 	});
 
-	test('a sibling window flipping scroll sync arrives without a restart', () => {
-		// THE BUG. Window B holds its own answer; window A flips the toggle and
-		// publishes it. With no listener, B kept seeding splits from `false` until it
-		// was restarted — the one behaviour the settings mechanism exists to give.
-		reset();
-		assert.equal(tabManager.splitScrollSyncPreference, false);
+	test('the active tab is the tab of the focused view', () => {
+		const [a, b, c] = open('a', 'b', 'c');
+		tabManager.moveToView(c, 'right');
 
-		localStorage.setItem(KEY, 'true');
-		dispatchStorage(KEY, 'true');
+		tabManager.focusView('left');
+		assert.equal(tabManager.activeTabId, b);
+		assert.equal(tabManager.activeTab?.title, 'b.md');
+		assert.equal(tabManager.activeIdIn('right'), c, 'the other view keeps showing its own tab');
 
-		assert.equal(tabManager.splitScrollSyncPreference, true, 'the sibling window change never arrived');
-
-		const { tab } = splitTab('/notes/sibling.md');
-		assert.equal(tab().isScrollSynced, true, 'and the next split still started from the stale answer');
+		// 탭을 고르면 그 탭이 놓인 보기로 포커스가 간다.
+		tabManager.setActive(c);
+		assert.equal(tabManager.focusedView, 'right');
+		tabManager.setActive(a);
+		assert.equal(tabManager.focusedView, 'left');
+		assert.equal(tabManager.activeIdIn('left'), a);
 	});
 
-	test('the arriving value is not echoed back at the window that sent it', () => {
-		// Compare-and-set, not a flag: the write-back is dropped because the value is
-		// already what is stored, so storage -> state -> effect -> write stops here.
-		reset();
-		localStorage.setItem(KEY, 'true');
-		dispatchStorage(KEY, 'true');
+	test('cloning shows one buffer in both views', () => {
+		const [a] = open('a');
+		tabManager.cloneToOtherView(a);
 
-		const entry = createSettingsPersistence().find((candidate) => candidate.key === KEY)!;
-		assert.equal(writeStoredSetting(entry.key, entry.read(settings)), false);
+		assert.equal(tabManager.tabs.length, 1, 'no second buffer for the same file');
+		assert.equal(tabOf(a).view, 'both');
+		assert.deepEqual([titles('left'), titles('right')], [['a.md'], ['a.md']]);
+		assert.deepEqual([tabManager.activeIdIn('left'), tabManager.activeIdIn('right')], [a, a]);
+		assert.equal(tabManager.focusedView, 'right');
+
+		// 양쪽에 떠 있는 탭은 고르는 탭 줄의 보기에서 뜬다.
+		tabManager.setActive(a, 'left');
+		assert.equal(tabManager.focusedView, 'left');
 	});
 
-	test('toggling scroll sync on a tab publishes the preference for the other windows', () => {
-		reset();
-		const { id } = splitTab('/notes/toggled.md');
+	test('closing a cloned tab in one view leaves the buffer in the other', () => {
+		const [a, b] = open('a', 'b');
+		tabManager.cloneToOtherView(a);
 
-		tabManager.toggleScrollSync(id);
-		assert.equal(tabManager.splitScrollSyncPreference, true);
-		flushSync();
-		assert.equal(localStorage.getItem(KEY), 'true');
+		assert.equal(tabManager.detachFromView(a, 'right'), true);
+		assert.equal(tabManager.tabs.length, 2);
+		assert.equal(tabOf(a).view, 'left');
+		assert.equal(tabManager.splitOpen, false, 'the right view had nothing else');
+		assert.equal(tabManager.focusedView, 'left');
 
-		// Un-splitting keeps whatever the tab ended up with, as it always did.
-		tabManager.setSplitEnabled(id, false);
-		assert.equal(tabManager.splitScrollSyncPreference, true);
+		// 한쪽에만 있는 탭은 내릴 수 없다: 닫는 것은 호출한 쪽이 저장 여부를 물은 뒤에 한다.
+		assert.equal(tabManager.detachFromView(b, 'left'), false);
+		assert.equal(tabManager.tabs.length, 2);
 	});
 
-	test('a splitter dragged past the end stops at the store bounds', () => {
-		// The move is unclamped and the store holds 0.1-0.9, so the two cannot
-		// disagree about where the bar stops.
-		reset();
-		const { id, tab } = splitTab('/notes/dragged.md');
+	test('closing a cloned tab on the left keeps it on the right, and the focus stays', () => {
+		const [a, b] = open('a', 'b');
+		tabManager.cloneToOtherView(b);
+		tabManager.focusView('left');
 
-		assert.equal(splitRatioAfterMove(0.9, 0.5, 'left'), 1.4);
-		tabManager.setSplitRatio(id, splitRatioAfterMove(0.9, 0.5, 'left'));
-		assert.equal(tab().splitRatio, 0.9);
+		assert.equal(tabManager.detachFromView(b, 'left'), true);
+		assert.equal(tabOf(b).view, 'right');
+		assert.equal(tabManager.focusedView, 'left');
+		assert.equal(tabManager.activeTabId, a, 'the left view shows its neighbour instead');
+		assert.equal(tabManager.activeIdIn('right'), b);
+	});
 
-		assert.equal(splitRatioAfterMove(0.1, -0.5, 'left'), -0.4);
-		tabManager.setSplitRatio(id, splitRatioAfterMove(0.1, -0.5, 'right'));
-		assert.equal(tab().splitRatio, 0.6);
-		tabManager.setSplitRatio(id, splitRatioAfterMove(0.1, -0.5, 'left'));
-		assert.equal(tab().splitRatio, 0.1);
+	test('the left view never stays empty', () => {
+		// 노트패드++처럼 빈 보기는 닫힌다. 왼쪽이 비면 오른쪽 보기가 왼쪽이 된다.
+		const [a, b] = open('a', 'b');
+		tabManager.moveToView(b, 'right');
+		tabManager.moveToView(a, 'right');
+		assert.equal(tabManager.splitOpen, false);
+		assert.deepEqual(titles('left'), ['a.md', 'b.md']);
+		assert.equal(tabManager.activeTabId, a);
+
+		tabManager.moveToView(b, 'right');
+		tabManager.closeTab(a);
+		assert.equal(tabManager.splitOpen, false);
+		assert.deepEqual(titles('left'), ['b.md']);
+		assert.equal(tabManager.focusedView, 'left');
+		assert.equal(tabManager.activeTabId, b);
+	});
+
+	test('closing the last tab of the right view closes the split', () => {
+		const [a, b] = open('a', 'b');
+		tabManager.moveToView(b, 'right');
+		tabManager.closeTab(b);
+		assert.equal(tabManager.splitOpen, false);
+		assert.equal(tabManager.focusedView, 'left');
+		assert.equal(tabManager.activeTabId, a);
+	});
+
+	test('a closed tab hands its view to a neighbour in the same view', () => {
+		const [, b, c, d] = open('a', 'b', 'c', 'd');
+		tabManager.moveToView(c, 'right');
+		tabManager.moveToView(d, 'right');
+		tabManager.setActive(c);
+
+		tabManager.closeTab(c);
+		assert.equal(tabManager.activeIdIn('right'), d);
+		assert.equal(tabManager.activeIdIn('left'), b, 'the other view is not disturbed');
+		assert.equal(tabManager.focusedView, 'right');
+	});
+
+	test('a new tab opens in the focused view', () => {
+		const [, b] = open('a', 'b');
+		tabManager.moveToView(b, 'right');
+
+		const c = tabManager.addTab('/notes/c.md', '# c');
+		assert.equal(tabOf(c).view, 'right');
+
+		tabManager.focusView('left');
+		tabManager.addNewTab();
+		assert.equal(tabManager.activeTab?.view, 'left');
+		assert.equal(tabManager.focusedView, 'left');
+	});
+
+	test('opening a file that is already open goes to the view that has it', () => {
+		const [a, b] = open('a', 'b');
+		tabManager.moveToView(b, 'right');
+		assert.equal(tabManager.addTab('/notes/a.md'), a);
+		assert.equal(tabManager.tabs.length, 2);
+		assert.equal(tabManager.focusedView, 'left');
+	});
+
+	test('cycling tabs stays inside the focused view', () => {
+		const [, b, c, d] = open('a', 'b', 'c', 'd');
+		tabManager.moveToView(c, 'right');
+		tabManager.moveToView(d, 'right');
+
+		tabManager.cycleTab('next');
+		assert.equal(tabManager.activeTabId, c);
+		tabManager.cycleTab('next');
+		assert.equal(tabManager.activeTabId, d);
+		tabManager.cycleTab('prev');
+		assert.equal(tabManager.activeTabId, c);
+		assert.equal(tabManager.activeIdIn('left'), b);
+	});
+
+	test('closing the split returns every tab to the left view and keeps the active one', () => {
+		const [a, b, c] = open('a', 'b', 'c');
+		tabManager.moveToView(c, 'right');
+		tabManager.cloneToOtherView(a);
+		tabManager.setActive(c);
+
+		tabManager.closeSplit();
+		assert.equal(tabManager.splitOpen, false);
+		assert.deepEqual(tabManager.tabs.map((tab) => tab.view), ['left', 'left', 'left']);
+		assert.deepEqual(titles('left'), ['a.md', 'b.md', 'c.md'], 'in the order the tabs were in');
+		assert.equal(tabManager.activeTabId, c);
+		assert.ok(b);
+	});
+
+	test('each pane of a cloned tab has its own editing mode', () => {
+		const [a] = open('a');
+		const tab = tabOf(a);
+		tab.isEditing = true;
+		tabManager.cloneToOtherView(a);
+
+		tabManager.setSourceOnlyIn(a, 'right', true);
+		assert.equal(tabManager.sourceOnlyIn(tab, 'right'), true);
+		assert.equal(tabManager.sourceOnlyIn(tab, 'left'), false);
+
+		// 분할을 닫으면 보던 창의 편집 방식이 남는다.
+		tabManager.closeSplit();
+		assert.equal(tab.sourceOnly, true);
+		assert.equal(tabManager.sourceOnlyIn(tab, 'left'), true);
+	});
+
+	test('a clone starts in the mode of the pane it was cloned from', () => {
+		const [a] = open('a');
+		const tab = tabOf(a);
+		tab.isEditing = true;
+		tab.sourceOnly = true;
+		tabManager.cloneToOtherView(a);
+		assert.equal(tabManager.sourceOnlyIn(tab, 'right'), true);
+	});
+
+	test('a tab dropped in the other view goes where it was dropped', () => {
+		// 탭 순서는 창 전체에 하나다. 끌어서 놓은 탭은 가리킨 탭의 앞이나 뒤로 가고,
+		// 문서 위에 놓은 탭은 옮겨 간 보기의 줄 끝으로 간다.
+		const [a, b, c, d] = open('a', 'b', 'c', 'd');
+		tabManager.moveToView(c, 'right');
+		tabManager.moveToView(d, 'right');
+
+		tabManager.moveToView(a, 'right');
+		assert.deepEqual(titles('right'), ['a.md', 'c.md', 'd.md'], 'moved alone, it keeps its place in the window order');
+		tabManager.placeTab(a, d, false);
+		assert.deepEqual(titles('right'), ['c.md', 'a.md', 'd.md']);
+		tabManager.placeTab(a, c, false);
+		assert.deepEqual(titles('right'), ['a.md', 'c.md', 'd.md']);
+		tabManager.placeTab(a, null);
+		assert.deepEqual(titles('right'), ['c.md', 'd.md', 'a.md']);
+		assert.deepEqual(titles('left'), ['b.md'], 'the other strip is untouched');
+
+		// 자기 자신이나 없는 탭 옆에는 놓을 수 없다.
+		const order = tabManager.tabs.map((tab) => tab.id);
+		tabManager.placeTab(a, a);
+		tabManager.placeTab(a, 'gone');
+		assert.deepEqual(tabManager.tabs.map((tab) => tab.id), order);
+		assert.ok(b);
+	});
+
+	test('the splitter stops at the store bounds', () => {
+		// 끌기와 화살표 키의 결과는 자르지 않은 값이고, 범위는 저장소 한 곳이 잡는다.
+		tabManager.setSplitRatio(1.4);
+		assert.equal(tabManager.splitRatio, 0.9);
+		tabManager.setSplitRatio(-0.4);
+		assert.equal(tabManager.splitRatio, 0.1);
+		tabManager.setSplitRatio(0.5);
+	});
+
+	test('the removed scroll-sync preference is no longer a persisted setting', async () => {
+		const { createSettingsPersistence } = await import('../src/lib/stores/settings.svelte.js');
+		assert.ok(!createSettingsPersistence().some((entry) => entry.key === 'editor.splitScrollSync'));
 	});
 });
 
@@ -1018,17 +1149,19 @@ describe('viewer effect helpers read only what decides them', () => {
 		return () => count;
 	}
 
-	test('split source view refreshes rendered headings when the outline opens', () => {
-		const s = runeProps({ isSplit: true, isEditing: true, showToc: false, rawContent: 'x' });
+	test('the editor refreshes rendered headings when the outline opens', () => {
+		const s = runeProps({ isEditing: true, showToc: false, rawContent: 'x' });
 		const count = runs(() => refreshesPreviewCache(s, () => s.isEditing, () => s.showToc));
 		s.showToc = true;
 		flushSync();
-		assert.equal(count(), 2);
-		s.isSplit = false;
+		assert.equal(count(), 2, 'the outline toggle is tracked while editing');
+		// 미리보기에서는 목차를 읽지 않는다: 그쪽 HTML은 미리보기 경로가 따로 만든다.
+		s.isEditing = false;
 		flushSync();
+		assert.equal(count(), 3);
 		s.showToc = false;
 		flushSync();
-		assert.equal(count(), 4, 'the outline toggle is tracked in both editing layouts');
+		assert.equal(count(), 3);
 	});
 
 	test('the Home overlay does not read the active tab', () => {
@@ -1246,9 +1379,8 @@ describe('fold layout observation', () => {
 	});
 
 	test('fold measurement pauses while the preview pane is hidden by edit mode', () => {
-		assert.equal(previewPaneShown(true, false), false, 'edit mode hides the preview');
-		assert.equal(previewPaneShown(true, true), true, 'split keeps it');
-		assert.equal(previewPaneShown(false, false), true);
+		assert.equal(previewPaneShown(true), false, 'edit mode hides the preview');
+		assert.equal(previewPaneShown(false), true);
 
 		const run = follow({ host: 'a', shown: false });
 		assert.equal(run.holder.current, null);
@@ -1267,9 +1399,9 @@ describe('fold layout observation', () => {
 
 describe('outline overlay placement', () => {
 	test('the outline collapses itself only when it is in the way', () => {
-		const settings = { previewMaxWidth: 880, previewFullWidth: false, tocSide: 'left' as const, splitEditorSide: 'left' as const, tocWidth: 240 };
-		const wide = previewLayout(settings, { isEditing: false, isSplit: false, viewerWidth: 1400 });
-		const narrow = previewLayout(settings, { isEditing: false, isSplit: false, viewerWidth: 1000 });
+		const settings = { previewMaxWidth: 880, previewFullWidth: false, tocSide: 'left' as const, tocWidth: 240 };
+		const wide = previewLayout(settings, { isEditing: false, viewerWidth: 1400 });
+		const narrow = previewLayout(settings, { isEditing: false, viewerWidth: 1000 });
 		// A window wide enough to hold the outline beside the text keeps it open.
 		assert.equal(tocAutoCollapses(() => wide.isOverhanging, false), false);
 		assert.equal(tocAutoCollapses(() => narrow.isOverhanging, false), true);

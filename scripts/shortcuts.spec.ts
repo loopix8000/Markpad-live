@@ -28,7 +28,6 @@ describe('viewer keymap', () => {
 	const READING: KeyContext = {
 		mode: 'app',
 		osType: 'windows',
-		isSplit: false,
 		overlayOpen: false,
 		dialogOpen: false,
 		isEditing: false,
@@ -205,7 +204,6 @@ describe('viewer keymap', () => {
 			viewerCommandFor(modL, { ...READING, isEditing: true, editorHasFocus: true }),
 			'toggle-live-mode',
 		);
-		assert.equal(viewerCommandFor(modL, { ...READING, isSplit: true }), 'toggle-live-mode');
 
 		// And it is Mod+L, not the cross product Mod+Shift+L / Mod+Alt+L.
 		assert.equal(viewerCommandFor(chord('l', 'KeyL', { ctrlKey: true, shiftKey: true }), READING), null);
@@ -218,7 +216,7 @@ describe('viewer keymap', () => {
 		// Monaco on screen.
 		const zen = chord('z', 'KeyZ', { ctrlKey: true, altKey: true });
 		assert.equal(viewerCommandFor(zen, READING), 'toggle-zen-mode');
-		assert.equal(viewerCommandFor(zen, { ...READING, isSplit: true }), 'toggle-zen-mode');
+		assert.equal(viewerCommandFor(zen, { ...READING, isEditing: true }), 'toggle-zen-mode');
 
 		// Option rewrites the key on a Mac; the physical key is what the chord names.
 		const macZen = chord('Ω', 'KeyZ', { metaKey: true, altKey: true });
@@ -238,7 +236,7 @@ describe('viewer keymap', () => {
 			getModifierState: (name: string) => name === 'AltGraph',
 		});
 		assert.equal(viewerCommandFor(altGr('ż', 'KeyZ'), READING), null);
-		assert.equal(viewerCommandFor(altGr('[', 'BracketLeft'), { ...READING, isSplit: true }), null);
+		assert.equal(viewerCommandFor(altGr('[', 'BracketLeft'), READING), null);
 
 		// A real Ctrl+Alt still is.
 		const zen = { ...chord('z', 'KeyZ', { ctrlKey: true, altKey: true }), getModifierState: () => false };

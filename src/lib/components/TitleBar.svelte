@@ -5,7 +5,8 @@
 	import { fly } from 'svelte/transition';
 	import iconUrl from '../../assets/icon.png';
 	import TabList from './TabList.svelte';
-	import { tabManager } from '../stores/tabs.svelte.js';
+	import { tabManager, type TabView } from '../stores/tabs.svelte.js';
+	import { tabViewDrag } from '../stores/tabViewDrag.svelte.js';
 	import { settings } from '../stores/settings.svelte.js';
 	import { t } from '../utils/i18n.js';
 	import { getConfiguredTitlebarToolbarIds, visibleTitlebarActionIds, type ViewMode, viewModeOf } from '../utils/titlebarToolbar.js';
@@ -51,8 +52,6 @@
 		zoomLevel,
 		onresetZoom,
 		oncloseTab,
-		isScrollSynced,
-		ontoggleSync,
 		isFullWidth,
 		ontoggleFullWidth,
 		theme = 'system',
@@ -92,9 +91,7 @@
 		zoomLevel?: number;
 		onresetZoom?: () => void;
 
-		oncloseTab?: (id: string) => void;
-		isScrollSynced?: boolean;
-		ontoggleSync?: () => void;
+		oncloseTab?: (id: string, view?: TabView) => void;
 
 		isFullWidth?: boolean;
 		ontoggleFullWidth?: () => void;
@@ -107,7 +104,9 @@
 	const appWindow = getCurrentWindow();
 
 	let innerWidth = $state(1000);
-	let isCollapsed = $derived(innerWidth <= 450 || settings.zenMode);
+	// 분할 보기에서 오른쪽 보기의 탭 줄이 단추들에 밀려 좁아지는지(`splitCrowded`, 아래에서 잰다).
+	let splitCrowded = $state(false);
+	let isCollapsed = $derived(innerWidth <= 450 || settings.zenMode || splitCrowded);
 
 	const titleBarPlatform = new TitleBarPlatform();
 	let isMac = $derived(titleBarPlatform.isMac);
@@ -214,29 +213,61 @@
 		}
 	});
 
+	const SPLIT_VIEWS: TabView[] = ['left', 'right'];
+	/** 오른쪽 보기의 탭 줄에 이만큼은 남아야 단추들을 펼쳐 둔다. */
+	const MIN_RIGHT_TABS = 200;
+	let tabAreaEl = $state<HTMLElement>();
+	let actionsEl = $state<HTMLElement>();
+	// 단추들을 펼쳤을 때의 폭. 접힌 동안에는 잴 수 없으므로 마지막으로 펼쳐져 있던 값을 쓴다.
+	let expandedActionsWidth = 0;
+	// 분할 보기에서 왼쪽 보기의 탭 줄이 차지할 폭: 탭 영역의 왼쪽 끝에서 나눔 막대까지.
+	// 문서가 떠 있지 않아 막대의 자리를 모르면(홈 화면) 반씩 나눈다.
+	let leftGroupWidth = $state<number | null>(null);
+	$effect(() => {
+		const edge = tabViewDrag.splitEdge;
+		// 탭 영역의 양 끝은 창의 폭과 앞뒤의 단추들이 바뀌면 움직인다.
+		void [showHome, tabManager.windowTag, innerWidth, configuredActionIds];
+		const width = actionsEl?.getBoundingClientRect().width ?? 0;
+		if (!isCollapsed) expandedActionsWidth = width;
+		if (!edge || !tabAreaEl) {
+			leftGroupWidth = null;
+			splitCrowded = false;
+			return;
+		}
+		const area = tabAreaEl.getBoundingClientRect();
+		leftGroupWidth = Math.max(0, edge.left - area.left);
+		// 오른쪽 보기의 탭은 자기 창 위에 와야 한다. 그 자리를 단추들이 차지하고 있으면 단추들을
+		// 좁은 창에서처럼 메뉴로 접는다. 탭 영역의 오른쪽 끝과 단추들의 폭을 더한 값은 접든 펴든 같다.
+		const room = area.right + width - expandedActionsWidth - (edge.left + edge.width);
+		splitCrowded = room < MIN_RIGHT_TABS;
+	});
+
+	// 활성 탭이 포커스가 있는 보기에서 원문 편집으로 떠 있는지. 복제된 탭은 보기마다 다르다.
+	let activeSourceOnly = $derived(
+		tabManager.activeTab ? tabManager.sourceOnlyIn(tabManager.activeTab, tabManager.focusedView) : false,
+	);
+
 	let visibleActionIds = $derived.by(() =>
 		visibleTitlebarActionIds({
 			hasActiveTab: Boolean(tabManager.activeTab),
 			showHome,
 			currentFile,
-			isSplit: Boolean(tabManager.activeTab?.isSplit),
-			sourceOnly: tabManager.activeTab?.sourceOnly,
+			sourceOnly: activeSourceOnly,
 			isEditing,
 			zoomLevel,
 		}),
 	);
 
-	// Edit and preview sit on the sides their panes take in split view (#1041).
+	// 분할 보기에서는 포커스가 있는 창의 편집 방식을 바꾼다.
 	let viewModes = $derived.by(() => {
 		const modes: { id: ViewMode; label: string; shortcut?: string }[] = [
 			{ id: 'edit', label: t('menu.liveEditor', currentLanguage), shortcut: 'view-toggle-edit' },
-			{ id: 'split', label: t('menu.splitView', currentLanguage), shortcut: 'view-toggle-split' },
 			{ id: 'source', label: t('menu.sourceEditor', currentLanguage) },
 		];
 		return modes;
 	});
 
-	let currentViewMode = $derived(viewModeOf({ isEditing, isSplit: Boolean(tabManager.activeTab?.isSplit), sourceOnly: tabManager.activeTab?.sourceOnly }));
+	let currentViewMode = $derived(viewModeOf({ isEditing, sourceOnly: activeSourceOnly }));
 
 	let configuredActionIds = $derived.by(() =>
 		getConfiguredTitlebarToolbarIds(
@@ -572,8 +603,26 @@
 
 	<!-- With the tabs in a side column (#884) the bar shows the window title, as it does with tabs hidden. -->
 	{#if tabManager.tabs.length > 0 && settings.tabPlacement === 'top'}
-		<div class="tab-area" class:tagged={scopeLine(tabManager.windowTag).tagged} style:--tag-color={scopeLine(tabManager.windowTag).color}>
-			<TabList onnewTab={() => tabManager.addNewTab()} {showHome} {ontabclick} {oncloseTab} />
+		<div bind:this={tabAreaEl} class="tab-area" class:tagged={scopeLine(tabManager.windowTag).tagged} style:--tag-color={scopeLine(tabManager.windowTag).color}>
+			{#if tabManager.splitOpen}
+				<!-- 분할 보기: 탭 줄이 나눔 막대의 자리에서 갈려, 각 보기의 탭이 자기 창 위에 온다.
+				     사이의 틈은 막대만큼 비워 둘 뿐 선을 긋지 않는다: 제목 표시줄은 한 줄로 이어져 보인다. -->
+				{#each SPLIT_VIEWS as view (view)}
+					{#if view === 'right'}
+						<div class="tab-group-gap" style:width="{tabViewDrag.splitEdge?.width ?? 1}px" data-tauri-drag-region></div>
+					{/if}
+					<div class="tab-group" style:flex={view === 'left' && leftGroupWidth !== null ? `0 1 ${leftGroupWidth}px` : null}>
+						<TabList
+							{view}
+							onnewTab={() => { tabManager.focusView(view); tabManager.addNewTab(); }}
+							{showHome}
+							{ontabclick}
+							oncloseTab={(id: string) => oncloseTab?.(id, view)} />
+					</div>
+				{/each}
+			{:else}
+				<TabList onnewTab={() => tabManager.addNewTab()} {showHome} {ontabclick} {oncloseTab} />
+			{/if}
 		</div>
 	{:else}
 		<div class="window-title-container" data-tauri-drag-region>
@@ -585,7 +634,7 @@
 		</div>
 	{/if}
 
-	<div class="title-actions-container {isCollapsed ? 'collapsed' : ''}" data-tauri-drag-region>
+	<div class="title-actions-container {isCollapsed ? 'collapsed' : ''}" bind:this={actionsEl} data-tauri-drag-region>
 		{#snippet kebabButton()}
 			<button
 				class="kebab-btn {popovers.kebabMenuOpen ? 'active' : ''}"
@@ -804,8 +853,6 @@
 								<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 									{#if mode.id === 'source'}
 										<path d="m7 7-5 5 5 5m10-10 5 5-5 5m-4-13-2 16" />
-									{:else if mode.id === 'split'}
-										<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="12" y1="3" x2="12" y2="21"></line>
 									{:else}
 										<path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
 									{/if}
@@ -815,19 +862,6 @@
 							</button>
 						{/each}
 					</div>
-				{:else if id === 'sync'}
-					<button
-						class="title-action-btn {isScrollSynced ? 'active' : ''}"
-						onclick={() => ontoggleSync?.()}
-						aria-label={t('tooltip.toggleScrollSync', currentLanguage)}
-											onmouseenter={(e) => showTooltip(e, t('tooltip.scrollSync', currentLanguage))}
-						onmousedown={(e) => e.preventDefault()}
-						onmouseleave={hideTooltip}
-						transition:fly={{ x: 10, duration: 200 }}>
-						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-							><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-						<span class="action-label">{t('menu.syncScroll', currentLanguage)}</span>
-					</button>
 				{:else if id === 'fullWidth'}
 					<button
 						class="title-action-btn {isFullWidth ? 'active' : ''}"
@@ -1056,6 +1090,20 @@
 		overflow: hidden;
 		min-width: 0;
 		position: relative;
+	}
+
+	/* 분할 보기의 탭 묶음. 왼쪽 묶음의 폭은 나눔 막대에 맞추고(`leftGroupWidth`), 오른쪽이 나머지를 쓴다. */
+	.tab-group {
+		display: flex;
+		flex: 1 1 0;
+		min-width: 72px;
+		height: 100%;
+		overflow: hidden;
+	}
+
+	.tab-group-gap {
+		flex: none;
+		align-self: stretch;
 	}
 
 	/*

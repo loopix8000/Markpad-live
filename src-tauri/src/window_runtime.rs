@@ -101,15 +101,13 @@ pub struct AppState {
     command_line_files: Mutex<HashMap<String, Option<OpenFileMode>>>,
 }
 
-/// The view a command line asks its files to open in: `--preview`, `--edit`
-/// or `--split`. Overrides the "Open existing files in" setting for that
-/// launch only (#1051).
+/// The view a command line asks its files to open in: `--preview` or `--edit`.
+/// Overrides the "Open existing files in" setting for that launch only (#1051).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum OpenFileMode {
     Preview,
     Editor,
-    Split,
 }
 
 /// A file a command line named, as the window opening it needs to know it.
@@ -1393,7 +1391,6 @@ pub fn startup_open_mode(args: &[String]) -> Option<OpenFileMode> {
         .find_map(|arg| match arg.as_str() {
             "--preview" => Some(OpenFileMode::Preview),
             "--edit" => Some(OpenFileMode::Editor),
-            "--split" => Some(OpenFileMode::Split),
             _ => None,
         })
 }
@@ -1933,9 +1930,11 @@ mod tests {
             Some(OpenFileMode::Editor)
         );
         assert_eq!(
-            mode(&["markpad", "a.md", "--split"]),
-            Some(OpenFileMode::Split)
+            mode(&["markpad", "a.md", "--preview"]),
+            Some(OpenFileMode::Preview)
         );
+        // 없앤 옛 보기의 플래그는 보기를 정하지 않는다. 파일은 설정대로 열린다.
+        assert_eq!(mode(&["markpad", "a.md", "--split"]), None);
         assert_eq!(
             mode(&["markpad", "--edit", "--preview", "a.md"]),
             Some(OpenFileMode::Preview)

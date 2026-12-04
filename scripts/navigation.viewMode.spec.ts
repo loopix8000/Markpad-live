@@ -69,13 +69,12 @@ describe('jump to the selected fragment', () => {
 	}
 
 	/** A saved, clean file in the given mode, and a preview with two blocks. */
-	function setup(mode: 'read' | 'edit' | 'split' | 'edit+split') {
+	function setup(mode: 'read' | 'edit') {
 		tabManager.closeAll();
 		tabManager.addTab('/notes/note.md');
 		const tab = tabManager.activeTab!;
 		tabManager.setTabRawContent(tab.id, '---\na: 1\n---\n# body\n');
-		tab.isEditing = mode === 'edit' || mode === 'edit+split';
-		tabManager.setSplitEnabled(tab.id, mode === 'split' || mode === 'edit+split');
+		tab.isEditing = mode === 'edit';
 		document.body.innerHTML =
 			'<article><p id="first" data-sourcepos="1:1-1:9">first block</p>' +
 			'<p id="picked" data-sourcepos="7:4-9:3">the <em>picked</em> fragment</p></article>';
@@ -104,14 +103,13 @@ describe('jump to the selected fragment', () => {
 	});
 
 	test('Edit with a target never leaves edit mode', async () => {
-		// In split view the editor is already on screen, and "edit this
-		// fragment" is the one thing that cannot mean "close the editor".
-		const { tab, fakes, viewMode } = setup('edit+split');
+		// The editor is already on screen, and "edit this fragment" is the one
+		// thing that cannot mean "close the editor".
+		const { tab, fakes, viewMode } = setup('edit');
 
 		await viewMode.editSourceRange({ startLine: 7, endLine: 9 } as never);
 
 		assert.equal(tab.isEditing, true, 'still editing');
-		assert.equal(tab.isSplit, true, 'and the layout is unchanged');
 		assert.deepEqual(fakes.readCalls, [], 'no mode change, so no read');
 		assert.deepEqual(viewMode.pendingEditReveal, PICKED);
 	});
@@ -176,29 +174,170 @@ describe('jump to the selected fragment', () => {
 		assert.deepEqual(viewMode.pendingEditReveal, PICKED);
 	});
 
-	test('source mode keeps the tab editable and returns to the same document in live and split views', async () => {
+	test('source mode keeps the tab editable and returns to the same document in the live editor', async () => {
 		const { tab, viewMode } = setup('read');
 		await viewMode.setViewMode('source');
 		assert.equal(tab.isEditing, true);
 		assert.equal(tab.sourceOnly, true);
-		await viewMode.setViewMode('split');
-		assert.equal(tab.isSplit, true);
 		await viewMode.setViewMode('edit');
-		assert.equal(tab.isSplit, false);
+		assert.equal(tab.isEditing, true);
 		assert.equal(tab.sourceOnly, false);
 	});
+});
 
-	test('split view with nothing selected is deliberately inert', async () => {
-		// The editor is already on screen, so the ability ⌘E asks for is already
-		// granted; with no selection there is nothing to travel to either.
-		const { tab, fakes, viewMode } = setup('split');
+/**
+ * 분할 보기(노트패드++ 방식)의 명령: ⌘\로 여닫기, 탭 메뉴와 탭 끌기의 "반대쪽 화면으로 이동/반대쪽에도 열기",
+ * 그리고 분할 중의 보기 전환. 보기와 탭의 관계는 `layout.spec.ts`의 'split view'가 잡는다.
+ */
+describe('split view commands', () => {
+	type Fakes = { readCalls: string[]; fullContent: boolean; toasts: string[] };
 
+	function build(fakes: Fakes) {
+		return createViewMode({
+			tabManager,
+			settings,
+			documentSession: { ensureFullContent: async () => fakes.fullContent },
+			flushBeforeLeavingEditableMode: async () => {},
+			readFile: async (path: string) => {
+				fakes.readCalls.push(path);
+				return ['# from disk\n', false, 'UTF-8'];
+			},
+			renderTabPreviewFromRaw: async () => {},
+			tick: async () => {},
+			addToast: (message: string) => fakes.toasts.push(message),
+			t: (key: string) => key,
+			editorPane: undefined,
+			markdownBody: undefined,
+			previewBlocks: undefined,
+			lineCoords: coords,
+			readRendererLine: () => '',
+			getPreviewScrollSyncPosition: () => ({ section: 'body', ratio: 0 }),
+			scrollPreviewToSyncPosition: () => {},
+			getPreviewScrollAnchor: () => null,
+		} as ViewModeOptions);
+	}
+
+	/** 깨끗한 저장된 문서들. 마지막 탭이 활성 탭이다. */
+	function setup(...names: string[]) {
+		tabManager.closeAll();
+		const ids = names.map((name) => {
+			const id = tabManager.addTab(`/notes/${name}.md`);
+			tabManager.setTabRawContent(id, `# ${name}\n`);
+			return id;
+		});
+		window.getSelection()?.removeAllRanges();
+		const fakes: Fakes = { readCalls: [], fullContent: true, toasts: [] };
+		const tabOf = (id: string) => tabManager.tabs.find((tab) => tab.id === id)!;
+		return { ids, tabOf, fakes, viewMode: build(fakes) };
+	}
+
+	test('the chord opens the split on the document being read, and closes it again', async () => {
+		// 탭이 하나뿐이어도 쓸 수 있어야 한다: 같은 문서의 두 곳을 나란히 본다.
+		const { ids: [a], tabOf, viewMode } = setup('a');
+
+		await viewMode.toggleSplitView();
+		assert.equal(tabManager.splitOpen, true);
+		assert.equal(tabOf(a).view, 'both');
+		assert.equal(tabManager.tabs.length, 1);
+		// 두 창은 모두 편집기다.
+		assert.equal(tabOf(a).isEditing, true);
+		assert.equal(tabManager.focusedView, 'right');
+
+		await viewMode.toggleSplitView();
+		assert.equal(tabManager.splitOpen, false);
+		assert.equal(tabOf(a).view, 'left');
+		assert.equal(tabManager.activeTabId, a);
+	});
+
+	test('moving a tab to the other view puts it in the editor there', async () => {
+		const { ids: [a, b], tabOf, viewMode } = setup('a', 'b');
+
+		await viewMode.moveToOtherView(b);
+		assert.equal(tabOf(b).view, 'right');
+		assert.equal(tabOf(b).isEditing, true);
+		assert.equal(tabManager.activeIdIn('left'), a);
+
+		// 한 번 더 옮기면 돌아온다.
+		await viewMode.moveToOtherView(b);
+		assert.equal(tabOf(b).view, 'left');
+		assert.equal(tabManager.splitOpen, false);
+	});
+
+	test('moving a cloned tab takes it out of the tab strip the menu was opened on', async () => {
+		const { ids: [a, b], tabOf, viewMode } = setup('a', 'b');
+		await viewMode.cloneToOtherView(b);
+		assert.equal(tabOf(b).view, 'both');
+
+		await viewMode.moveToOtherView(b, 'left');
+		assert.equal(tabOf(b).view, 'right');
+		assert.equal(tabManager.activeIdIn('left'), a);
+		assert.equal(tabManager.tabs.length, 2);
+	});
+
+	test('a buffer that cannot be completed is not shown in the split', async () => {
+		// 분할 보기의 창은 편집기이고 첫 입력부터 자동 저장이 걸린다. 큰 파일의 앞부분만 든
+		// 버퍼를 띄우면 그 앞부분이 파일을 덮어쓴다.
+		const { ids: [a, b], tabOf, fakes, viewMode } = setup('a', 'b');
+		fakes.fullContent = false;
+
+		await viewMode.moveToOtherView(b);
+		await viewMode.cloneToOtherView(a);
+		await viewMode.toggleSplitView();
+
+		assert.equal(tabManager.splitOpen, false);
+		assert.equal(tabOf(b).isEditing, false);
+		assert.equal(fakes.toasts.length, 3, 'and the reader is told why each time');
+	});
+
+	test('an empty buffer is read before it is handed to an editor', async () => {
+		const { ids: [a], tabOf, fakes, viewMode } = setup('a');
+		tabManager.setTabRawContent(a, '');
+
+		await viewMode.toggleSplitView();
+		assert.deepEqual(fakes.readCalls, ['/notes/a.md']);
+		assert.equal(tabOf(a).rawContent, '# from disk\n');
+		assert.equal(tabOf(a).isDirty, false);
+	});
+
+	test('the home tab is not a document and stays where it is', async () => {
+		const { viewMode } = setup('a');
+		tabManager.addHomeTab();
+		const home = tabManager.activeTab!;
+
+		await viewMode.cloneToOtherView(home.id);
+		await viewMode.moveToOtherView(home.id);
+		assert.equal(home.view, 'left');
+		assert.equal(tabManager.splitOpen, false);
+	});
+
+	test('the edit chord switches only the focused pane between live and source', async () => {
+		const { ids: [a], tabOf, viewMode } = setup('a');
+		await viewMode.toggleSplitView();
+
+		// 포커스는 새로 뜬 오른쪽 창에 있다.
 		await viewMode.toggleEditView();
+		assert.equal(tabManager.sourceOnlyIn(tabOf(a), 'right'), true);
+		assert.equal(tabManager.sourceOnlyIn(tabOf(a), 'left'), false);
 
-		assert.equal(tab.isSplit, true, 'the chord never changes the layout');
-		assert.equal(tab.isEditing, false);
-		assert.deepEqual(fakes.readCalls, []);
-		assert.equal(viewMode.pendingEditReveal, null);
+		tabManager.focusView('left');
+		assert.equal(viewMode.currentViewMode(tabOf(a)), 'edit');
+		await viewMode.setViewMode('source');
+		assert.equal(tabManager.sourceOnlyIn(tabOf(a), 'left'), true);
+		await viewMode.setViewMode('edit');
+		assert.equal(tabManager.sourceOnlyIn(tabOf(a), 'left'), false);
+		assert.equal(tabManager.sourceOnlyIn(tabOf(a), 'right'), true, 'the other pane kept its own mode');
+	});
+
+	test('the preview is not reachable while the split is open', async () => {
+		// 미리보기는 창 하나를 통째로 쓰는 화면이라 분할 보기의 창에는 들어가지 않는다.
+		const { ids: [a], tabOf, viewMode } = setup('a');
+		await viewMode.toggleSplitView();
+
+		await viewMode.setViewMode('preview');
+		await viewMode.toggleEdit();
+		assert.equal(tabOf(a).isEditing, true);
+		assert.equal(tabManager.splitOpen, true);
+		tabManager.closeAll();
 	});
 });
 

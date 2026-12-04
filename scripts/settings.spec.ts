@@ -692,9 +692,9 @@ describe('settings persistence', async () => {
 			legacy: { 'editor.startInEditor': 'true' } as Record<string, string>,
 			read: (s: InstanceType<typeof SettingsStore>) => s.openFileMode,
 			loaded: 'editor',
-			change: (s: InstanceType<typeof SettingsStore>) => { s.openFileMode = 'split'; },
+			change: (s: InstanceType<typeof SettingsStore>) => { s.openFileMode = 'source'; },
 			key: 'editor.openFileMode',
-			written: 'split',
+			written: 'source',
 		},
 		{
 			name: 'preview full width',
@@ -1083,7 +1083,7 @@ describe('settings persistence', async () => {
 		resetStorage();
 		assert.equal(createStore().openFileMode, 'editor');
 		// One select with the three answers the store accepts, each under its own label.
-		assert.deepEqual(OPEN_FILE_MODE_OPTIONS.map((option) => option.value), ['editor', 'split', 'source', 'preview']);
+		assert.deepEqual(OPEN_FILE_MODE_OPTIONS.map((option) => option.value), ['editor', 'source', 'preview']);
 		assert.ok(OPEN_FILE_MODE_OPTIONS.every((option) => isOpenFileMode(option.value)));
 		const labels = OPEN_FILE_MODE_OPTIONS.map((option) => option.labelKey);
 		assert.equal(new Set(labels).size, labels.length);

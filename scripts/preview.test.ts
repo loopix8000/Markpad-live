@@ -446,7 +446,6 @@ describe('preview width', () => {
 		const reading: KeyContext = {
 			mode: 'app',
 			osType: 'windows',
-			isSplit: false,
 			overlayOpen: false,
 			dialogOpen: false,
 			isEditing: false,
@@ -467,11 +466,6 @@ describe('preview width', () => {
 		// the preview's to answer.
 		assert.equal(viewerCommandFor(chord('BracketLeft'), { ...reading, overlayOpen: true }), null);
 		assert.equal(viewerCommandFor(chord('BracketLeft'), { ...reading, isEditing: true }), null);
-		// …but split view puts the preview back on screen, so it applies again.
-		assert.equal(
-			viewerCommandFor(chord('BracketLeft'), { ...reading, isEditing: true, isSplit: true }),
-			'preview-width-narrower',
-		);
 
 		// The text-field carve-out needs a real DOM and a real selector match, so it
 		// is asserted in `shortcuts.spec.ts` under jsdom rather than faked here.
@@ -943,8 +937,8 @@ describe('preview layout', () => {
 		// A 1400px pane and a 240px outline: at 880px the text leaves a 260px
 		// gutter the outline fits in; widened to 1240px the gutter is 80px and the
 		// outline covers the text. One preference moves both answers.
-		const reading = { isEditing: false, isSplit: false, viewerWidth: 1400 };
-		const base = { previewMaxWidth: 880, previewFullWidth: false, tocSide: 'left' as const, splitEditorSide: 'left' as const, tocWidth: 240 };
+		const reading = { isEditing: false, viewerWidth: 1400 };
+		const base = { previewMaxWidth: 880, previewFullWidth: false, tocSide: 'left' as const, tocWidth: 240 };
 		const narrow = previewLayout(base, reading);
 		assert.deepEqual([narrow.maxWidthCss, narrow.isOverhanging], ['880px', false]);
 		const wide = previewLayout({ ...base, previewMaxWidth: 1240 }, reading);
@@ -956,8 +950,8 @@ describe('preview layout', () => {
 	test('content zoom widens the measure, and the outline judges the gutter that is left', () => {
 		// #1071: zoom scales the text by font size, so the measure has to scale with
 		// it. At 150% an 880px measure is 1320px of a 1400px pane, a 40px gutter.
-		const base = { previewMaxWidth: 880, previewFullWidth: false, tocSide: 'left' as const, splitEditorSide: 'left' as const, tocWidth: 240 };
-		const zoomed = previewLayout(base, { isEditing: false, isSplit: false, viewerWidth: 1400, zoom: 1.5 });
+		const base = { previewMaxWidth: 880, previewFullWidth: false, tocSide: 'left' as const, tocWidth: 240 };
+		const zoomed = previewLayout(base, { isEditing: false, viewerWidth: 1400, zoom: 1.5 });
 		assert.deepEqual([zoomed.maxWidthCss, zoomed.isOverhanging], ['1320px', true]);
 	});
 });

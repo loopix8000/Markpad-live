@@ -22,6 +22,7 @@ import { nextUntitledTitle } from './untitledTitle.js';
  *   open is the honest version of "this was rendered fresh here". Carrying it
  *   would mean a new required entry in the strict validator below, which is a
  *   change to make on its own terms.
+ * - `view`: 분할 보기는 창의 배치라서 탭을 따라가지 않는다. 받는 창이 자기 배치에 맞춰 놓는다.
  * - `scrollHistory`/`scrollFuture`: raw preview pixels, and the destination
  *   window is a different container of a different height — `scrollTop` only
  *   travels because it is the LAST resort of a cascade that starts with
@@ -44,8 +45,6 @@ export interface TransferableTab {
 	isDirty: boolean;
 	isEditing: boolean;
 	sourceOnly?: boolean;
-	isSplit: boolean;
-	isScrollSynced: boolean;
 	/**
 	 * Travels with the buffer because the guard it feeds is about the buffer,
 	 * not about the window: a tab whose text was decoded with U+FFFD
@@ -61,7 +60,6 @@ export interface TransferableTab {
 	 * it auto-saved after the move.
 	 */
 	encoding: string;
-	splitRatio: number;
 	scrollTop: number;
 	scrollPercentage: number;
 	/**
@@ -81,12 +79,9 @@ const STRING_FIELDS = ['path', 'title', 'rawContent', 'originalContent', 'encodi
 const BOOLEAN_FIELDS = [
 	'isDirty',
 	'isEditing',
-	'isSplit',
-	'isScrollSynced',
 	'hasReplacementChars',
 ] as const;
 const NUMBER_FIELDS = [
-	'splitRatio',
 	'scrollTop',
 	'scrollPercentage',
 	'anchorLine',
@@ -103,11 +98,8 @@ export function snapshotTab(tab: Tab): TransferableTab {
 		isDirty: tab.isDirty,
 		isEditing: tab.isEditing,
 		...(tab.sourceOnly && { sourceOnly: true }),
-		isSplit: tab.isSplit,
-		isScrollSynced: tab.isScrollSynced,
 		hasReplacementChars: tab.hasReplacementChars,
 		encoding: tab.encoding,
-		splitRatio: tab.splitRatio,
 		scrollTop: tab.scrollTop,
 		scrollPercentage: tab.scrollPercentage,
 		anchorLine: tab.anchorLine,
@@ -158,11 +150,8 @@ export function validateTransferPayload(json: string): TransferableTab | null {
 		isDirty: obj.isDirty as boolean,
 		isEditing: obj.isEditing as boolean,
 		...(obj.sourceOnly === true && { sourceOnly: true }),
-		isSplit: obj.isSplit as boolean,
-		isScrollSynced: obj.isScrollSynced as boolean,
 		hasReplacementChars: obj.hasReplacementChars as boolean,
 		encoding: obj.encoding as string,
-		splitRatio: obj.splitRatio as number,
 		scrollTop: obj.scrollTop as number,
 		scrollPercentage: obj.scrollPercentage as number,
 		// The number survived JSON; the brand did not. Re-declared here rather
@@ -230,9 +219,8 @@ export function buildTransferredTab(
 		// Not carried — see the header.
 		scrollHistory: [],
 		scrollFuture: [],
-		isSplit: snap.isSplit,
-		splitRatio: snap.splitRatio,
-		isScrollSynced: snap.isScrollSynced,
+		// 도착한 창의 어느 보기에 놓일지는 `insertTransferredTab`이 정한다.
+		view: 'left',
 		foldOverrides: new Set<string>(),
 		hasReplacementChars: snap.hasReplacementChars,
 		encoding: snap.encoding,

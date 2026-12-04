@@ -178,9 +178,9 @@ describe('title bar toolbar', () => {
 	 *
 	 * Auto-Reload is what that user wanted and it already existed. Its two
 	 * surfaces disagreed about where it existed, and their answers were exact
-	 * complements: the button was drawn only in the preview (`!isEditing`,
-	 * `!isSplit`), while `Mod+L` was only an `editorAction` in shortcuts.ts and
-	 * therefore only on Monaco — which exists only in edit and split. Whether a
+	 * complements: the button was drawn only in the preview (`!isEditing`),
+	 * while `Mod+L` was only an `editorAction` in shortcuts.ts and therefore
+	 * only on Monaco — which exists only while editing. Whether a
 	 * user got the feature depended on which surface they happened to find, and
 	 * pressing the chord in the editor armed the watcher with nothing on screen
 	 * to show it had.
@@ -194,7 +194,6 @@ describe('title bar toolbar', () => {
 		hasActiveTab: true,
 		showHome: false,
 		currentFile: '/notes/a.md',
-		isSplit: false,
 		isEditing: false,
 	};
 
@@ -204,7 +203,7 @@ describe('title bar toolbar', () => {
 		for (const mode of [
 			{ label: 'preview' },
 			{ label: 'edit', isEditing: true },
-			{ label: 'split', isSplit: true },
+			{ label: 'source', isEditing: true, sourceOnly: true },
 		]) {
 			assert.ok(
 				visibleTitlebarActionIds({ ...documentContext, ...mode }).includes('live'),
@@ -222,19 +221,17 @@ describe('title bar toolbar', () => {
 	test('the rest of the toolbar still answers to the mode it is in', () => {
 		const view = visibleTitlebarActionIds(documentContext);
 		const edit = visibleTitlebarActionIds({ ...documentContext, isEditing: true });
-		const split = visibleTitlebarActionIds({ ...documentContext, isSplit: true });
 		const source = visibleTitlebarActionIds({ ...documentContext, isEditing: true, sourceOnly: true });
-		assert.ok([view, edit, split, source].every((ids) => ids.includes('fullWidth')));
+		assert.ok([view, edit, source].every((ids) => ids.includes('fullWidth')));
 
-		// Find stays in every mode: in pure edit it opens Monaco's find, as Mod+F does.
-		assert.deepEqual([view, edit, split].map((ids) => ids.includes('find')), [true, true, true]);
-		// The formatting toolbar is the mirror image: only where a pane can write.
-		assert.deepEqual([view, edit, split].map((ids) => ids.includes('editorToolbar')), [false, true, true]);
-		// Sync Scroll and Swap Panes both need two panes. The mode buttons stay in
-		// every mode, so switching never makes them jump (#806).
-		assert.deepEqual([view, edit, split].map((ids) => ids.includes('sync')), [false, false, true]);
-		assert.deepEqual([view, edit, split].map((ids) => ids.includes('swap')), [false, false, false]);
-		assert.deepEqual([view, edit, split].map((ids) => ids.includes('viewMode')), [true, true, true]);
+		// Find stays in every mode: in pure edit it opens the editor's find, as Mod+F does.
+		assert.deepEqual([view, edit, source].map((ids) => ids.includes('find')), [true, true, true]);
+		// The formatting toolbar is for the live editor: source editing is typed by hand.
+		assert.deepEqual([view, edit, source].map((ids) => ids.includes('editorToolbar')), [false, true, false]);
+		// The mode buttons stay in every mode, so switching never makes them jump (#806).
+		assert.deepEqual([view, edit, source].map((ids) => ids.includes('viewMode')), [true, true, true]);
+		// 없앤 옛 분할 보기의 단추(스크롤 동기화, 창 바꾸기)는 어느 모드에도 없다.
+		for (const ids of [view, edit, source]) assert.ok(!ids.includes('sync') && !ids.includes('swap'));
 	});
 
 	test('a non-Markdown file gets none of the Markdown actions', () => {
@@ -280,7 +277,7 @@ describe('title bar toolbar', () => {
 	test('the mode group sits right of every bar button that comes and goes with the mode', () => {
 		// The bar is right-aligned, so only what is to the right of it can move it.
 		const order = DEFAULT_TITLEBAR_TOOLBAR_ORDER;
-		for (const id of ['sync', 'editorToolbar', 'reload', 'live']) {
+		for (const id of ['editorToolbar', 'reload', 'live']) {
 			assert.ok(order.indexOf(id) < order.indexOf('viewMode'), id);
 		}
 	});
@@ -304,18 +301,26 @@ describe('title bar toolbar', () => {
 		assert.equal(normalizeTitlebarToolbarPlacement({}).viewMode, 'bar');
 	});
 
-	test('the mode is read off the two tab flags, split first', () => {
-		assert.equal(viewModeOf({ isEditing: false, isSplit: false }), 'preview');
-		assert.equal(viewModeOf({ isEditing: true, isSplit: false }), 'edit');
-		assert.equal(viewModeOf({ isEditing: true, isSplit: true }), 'split');
-		assert.equal(viewModeOf({ isEditing: false, isSplit: true }), 'split');
+	test('the mode is read off the two tab flags', () => {
+		assert.equal(viewModeOf({ isEditing: false }), 'preview');
+		assert.equal(viewModeOf({ isEditing: true }), 'edit');
+		assert.equal(viewModeOf({ isEditing: true, sourceOnly: true }), 'source');
+		// 미리보기에서는 원문 편집 표시가 남아 있어도 미리보기다.
+		assert.equal(viewModeOf({ isEditing: false, sourceOnly: true }), 'preview');
+	});
+
+	test('a stored toolbar that names the removed Sync Scroll button loads without it', () => {
+		// 스크롤 동기화는 옛 분할 보기와 함께 없앴다. 저장된 순서·숨김·자리에 남은 이름은 무시한다.
+		assert.ok(!normalizeTitlebarToolbarOrder(['sync', 'find', 'viewMode']).includes('sync'));
+		assert.deepEqual(normalizeTitlebarToolbarHidden(['sync', 'find']), ['find']);
+		assert.ok(!('sync' in normalizeTitlebarToolbarPlacement({ sync: 'menu' })));
 	});
 
 	test('Settings gives a condition to exactly the buttons that can go missing in a Markdown document', () => {
 		const contexts = [
-			{ isEditing: false, isSplit: false },
-			{ isEditing: true, isSplit: false },
-			{ isEditing: true, isSplit: true },
+			{ isEditing: false },
+			{ isEditing: true },
+			{ isEditing: true, sourceOnly: true },
 			{ currentFile: '' },
 			{ zoomLevel: 150 },
 		].map((context) => visibleTitlebarActionIds({ ...documentContext, zoomLevel: 100, ...context }));

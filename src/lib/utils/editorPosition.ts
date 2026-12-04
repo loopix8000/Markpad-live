@@ -82,7 +82,6 @@ export function editorReadingPosition(view: EditorViewport): EditorReadingPositi
 export interface StoredTabPosition {
 	id: string;
 	isEditing: boolean;
-	isSplit: boolean;
 	/** `monaco.editor.ICodeEditorViewState | null` — see `Tab.editorViewState`. */
 	editorViewState: any;
 	/** The buffer, for the front-matter shift the crossing applies. */
@@ -117,8 +116,8 @@ export interface StoredTabPosition {
  * crossing into the tab's renderer numbering is `tabAnchorForEditorTopLine`,
  * the same one and only one `editorReadingPosition` above uses.
  *
- * The rule is a population, and the two tabs it excludes are the ones that
- * would be made WORSE by including them:
+ * The rule is a population, and the tab it excludes is the one that would be
+ * made WORSE by including it:
  *
  * - `!isEditing`, i.e. a tab that has left edit mode. Nothing clears
  *   `editorViewState` when it does (only `clearReadingPosition`, on pointing
@@ -126,10 +125,6 @@ export interface StoredTabPosition {
  *   switched to reading mode and then scrolled carries a stale view state
  *   under a FRESH `anchorLine` that the preview wrote. Deriving there replaces
  *   a correct record with an older one.
- * - `isSplit`, because a split tab has its preview on screen writing
- *   `anchorLine` on every scroll event. Its record is a real reading position
- *   from a pane the reader was using, and the editor is scrolled independently
- *   of it unless `isScrollSynced`.
  *
  * The active tab is excluded for a different reason: it is the one tab a live
  * editor can be asked about, and #735 already asks — `flushPositionTo` runs
@@ -141,7 +136,7 @@ export interface StoredTabPosition {
  * line is cut in half by the viewport, which is most scroll positions, so
  * deriving over the flush would move the active tab by a line for no reason.
  * A tab in this population is always the active one or not; the editor holds
- * the active tab whenever that tab is `isEditing || isSplit`, which every tab
+ * the active tab whenever that tab is `isEditing`, which every tab
  * here is.
  *
  * Only `anchorLine` is recoverable. `scrollPercentage` is a fraction of the
@@ -155,7 +150,7 @@ export function outgoingTabAnchorLine(
 	tab: StoredTabPosition,
 	activeTabId: string | null,
 ): RendererLine {
-	if (!tab.isEditing || tab.isSplit || tab.id === activeTabId) return tab.anchorLine;
+	if (!tab.isEditing || tab.id === activeTabId) return tab.anchorLine;
 
 	// `editorViewState` is `any` and can be a view state written by an older
 	// Monaco, which had no `firstPosition` — `reduceRestoreState` still carries

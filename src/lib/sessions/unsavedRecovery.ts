@@ -41,7 +41,7 @@ function restoreRecoveryTabs(manager: RecoveryTarget, json: string) {
 			: undefined;
 		if (existing) manager.closeTab(existing.id);
 		// Editor-first keeps potentially pathological preview input out of startup.
-		const id = manager.insertTransferredTab({ ...snapshot, isEditing: true, isSplit: false });
+		const id = manager.insertTransferredTab({ ...snapshot, isEditing: true });
 		const tab = manager.tabs.find((tab) => tab.id === id);
 		if (tab && snapshot.isTruncated) tab.isTruncated = true;
 	}

@@ -68,7 +68,6 @@ function readingContext(osType: string): KeyContext {
 	return {
 		mode: 'app',
 		osType: osType as KeyContext['osType'],
-		isSplit: false,
 		overlayOpen: false,
 		dialogOpen: false,
 		isEditing: false,

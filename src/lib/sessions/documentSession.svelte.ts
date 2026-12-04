@@ -604,27 +604,19 @@ export function createDocumentSession(options: DocumentSessionOptions) {
 
 			if (isMarkdown) {
 				if (tab && !loadOptions.preserveEditState && !existing) {
-					// #183: the reporter turns split view on for every file he
-					// opens, so what a picked file opens as is one preference with
+					// #183: what a picked file opens as is one preference with
 					// three answers (`openFileMode.ts`).
 					//
-					// Split goes through `setSplitEnabled` rather than assigning
-					// the flag, so the tab carries the scroll-sync preference the
-					// toggle would have given it — a fresh tab is created
-					// `isScrollSynced: false` and would otherwise silently drop it.
-					//
-					// And both are applied BEFORE `initialIsSplit` is read, so a
-					// document opening into either editable mode takes the
-					// full-read branch below: those panes can write, and an editor
-					// bound to the 5MB preview slice is one keystroke away from
-					// auto-saving it back over the whole file.
+					// Applied BEFORE `initialIsEditing` is read, so a document
+					// opening into an editable mode takes the full-read branch
+					// below: that pane can write, and an editor bound to the 5MB
+					// preview slice is one keystroke away from auto-saving it back
+					// over the whole file.
 					const openFileMode = loadOptions.openFileMode ?? settings.openFileMode;
 					tab.isEditing = openFileMode === 'editor' || openFileMode === 'source';
 					tab.sourceOnly = openFileMode === 'source';
-					if (openFileMode === 'split') tabManager.setSplitEnabled(tab.id, true);
 				}
 				const initialIsEditing = tab?.isEditing ?? false;
-				const initialIsSplit = tab?.isSplit ?? false;
 				// `open_markdown_preview` returns only the first 5MB of a large
 				// file, which is fine behind a read-only preview because the
 				// background read below completes it. An editor bound to that
@@ -636,7 +628,7 @@ export function createDocumentSession(options: DocumentSessionOptions) {
 				let isFull: boolean;
 				let lossy: boolean;
 				let encoding: string;
-				if (initialIsEditing || initialIsSplit) {
+				if (initialIsEditing) {
 					[content, lossy, encoding] = await commands.readFileContentChecked(filePath);
 					isFull = true;
 				} else {
@@ -671,7 +663,7 @@ export function createDocumentSession(options: DocumentSessionOptions) {
 					const mayApplyFull = claimTabForRead(activeId);
 					const canApplyFullLoad = () => {
 						const targetTab = tabManager.tabs.find((item) => item.id === activeId);
-						return mayApplyFull() && targetTab?.isEditing === initialIsEditing && targetTab?.isSplit === initialIsSplit;
+						return mayApplyFull() && targetTab?.isEditing === initialIsEditing;
 					};
 					updateLoading(activeId, true);
 					// Everything above addresses the tab by id, so a switch during
@@ -1131,7 +1123,6 @@ export function createDocumentSession(options: DocumentSessionOptions) {
 		if (tab) {
 			tab.isEditing = settings.openFileMode === 'editor' || settings.openFileMode === 'source';
 			tab.sourceOnly = settings.openFileMode === 'source';
-			if (settings.openFileMode === 'split') tabManager.setSplitEnabled(id, true);
 			if (anchor) tab.pendingAnchor = anchor;
 			tab.recordRecent = true;
 		}
@@ -1156,7 +1147,6 @@ export function createDocumentSession(options: DocumentSessionOptions) {
 				: (mode ?? (settings.newFileDefaultMode ? 'editor' : 'preview'));
 			tab.isEditing = openFileMode === 'editor' || openFileMode === 'source';
 			tab.sourceOnly = openFileMode === 'source';
-			if (openFileMode === 'split') tabManager.setSplitEnabled(tab.id, true);
 		}
 		await options.afterLoad();
 	}

@@ -42,7 +42,7 @@ describe('rendered HTML field', () => {
 	}
 
 	test('the preview HTML cache is not refreshed while editing with the TOC closed', () => {
-		// Ctrl+T, then type: an untitled buffer being edited, TOC closed, not split.
+		// Ctrl+T, then type: an untitled buffer being edited, TOC closed.
 		// The premise of the bug, taken from the shipping condition rather than
 		// asserted by hand. Without this, a repro would be a test fixture choosing
 		// its own outcome.
@@ -52,7 +52,6 @@ describe('rendered HTML field', () => {
 		tab.isEditing = true;
 		tabManager.updateTabRawContent(tab.id, '# notes\n\nsomething worth exporting\n');
 
-		assert.equal(tab.isSplit, false);
 		assert.equal(refreshesPreviewCache(tab, () => tab.isEditing, () => settings.showToc), false, 'nothing re-renders tab.content in this state');
 		assert.equal(tab.content, '', 'so the rendered-HTML cache is still empty');
 		assert.notEqual(tab.rawContent, '', 'while the document itself is not');
@@ -104,9 +103,6 @@ describe('rendered HTML field', () => {
 			historyIndex: 0,
 			scrollPercentage: 0,
 			anchorLine: asRendererLine(0),
-			isSplit: false,
-			splitRatio: 0.5,
-			isScrollSynced: false,
 			hasReplacementChars: false,
 			encoding: 'UTF-8',
 		});
@@ -185,7 +181,7 @@ describe('rendered HTML field', () => {
 		const states: Array<[string, () => void]> = [
 			['untitled, edited, TOC closed', () => void untitledBufferBeingEdited()],
 			['untitled, edited, TOC open', () => { untitledBufferBeingEdited(); settings.showToc = true; }],
-			['untitled, split view', () => tabManager.setSplitEnabled(untitledBufferBeingEdited().id, true)],
+			['untitled, split view', () => tabManager.cloneToOtherView(untitledBufferBeingEdited().id)],
 			['untitled, reading mode', () => { untitledBufferBeingEdited().isEditing = false; }],
 			[
 				'saved file, edited, TOC closed',

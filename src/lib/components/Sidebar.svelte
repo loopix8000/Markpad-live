@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tabManager } from '../stores/tabs.svelte.js';
+	import { tabManager, type TabView } from '../stores/tabs.svelte.js';
 	import { settings, SIDEBAR_SPLIT_RANGE, TAB_COLUMN_WIDTH_RANGE } from '../stores/settings.svelte.js';
 	import { folderManager, type FolderEntry } from '../stores/folder.svelte.js';
 	import { t } from '../utils/i18n.js';
@@ -27,9 +27,11 @@
 		showFolder: boolean;
 		showHome?: boolean;
 		ontabclick?: () => void;
-		oncloseTab?: (id: string) => void;
+		oncloseTab?: (id: string, view?: TabView) => void;
 		onopenEntry: (entry: FolderEntry, openable: boolean) => void;
 	}>();
+
+	const VIEWS: TabView[] = ['left', 'right'];
 
 	let openFilesCollapsed = $state(false);
 	let folderCollapsed = $state(false);
@@ -163,6 +165,21 @@
 					<div class="section-body">
 						{#if section === 'folder'}
 							<FolderTree onopen={onopenEntry} />
+						{:else if tabManager.splitOpen}
+							<!-- 분할 보기: 보기마다 탭 묶음을 따로 보인다. 위가 왼쪽 보기다. -->
+							<div class="view-groups">
+								{#each VIEWS as view (view)}
+									<div class="view-group">
+										<TabList
+											orientation="vertical"
+											{view}
+											onnewTab={() => { tabManager.focusView(view); tabManager.addNewTab(); }}
+											{showHome}
+											{ontabclick}
+											oncloseTab={(id: string) => oncloseTab?.(id, view)} />
+									</div>
+								{/each}
+							</div>
 						{:else}
 							<TabList orientation="vertical" onnewTab={() => tabManager.addNewTab()} {showHome} {ontabclick} {oncloseTab} />
 						{/if}
@@ -187,6 +204,23 @@
 </aside>
 
 <style>
+	.view-groups {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		min-height: 0;
+	}
+
+	.view-group {
+		flex: 1 1 0;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.view-group + .view-group {
+		border-top: 1px solid var(--color-border-muted);
+	}
+
 	.sidebar {
 		position: fixed;
 		top: 36px;

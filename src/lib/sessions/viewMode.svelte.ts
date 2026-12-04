@@ -1,5 +1,6 @@
 import type { settings as Settings } from '../stores/settings.svelte.js';
-import type { Tab, tabManager as TabManager } from '../stores/tabs.svelte.js';
+import { oppositeView, type Tab, type TabView, type tabManager as TabManager } from '../stores/tabs.svelte.js';
+import { isHomePath } from '../utils/homeTab.js';
 import type { LanguageCode, TranslationKey } from '../utils/i18n.js';
 import {
 	asBufferLine,
@@ -44,17 +45,17 @@ export type ViewModeOptions = {
 };
 
 /**
- * The viewer's three modes and what moves between them: the view toggles
- * (Ctrl+E, ⌘\, the title bar's mode buttons), scroll sync between the panes,
- * the outline's current entry, and the cursor the two panes share.
+ * The viewer's modes and what moves between them: the view toggles (Ctrl+E,
+ * the title bar's mode buttons), the split view (⌘\ and the tab menu's
+ * "other view" entries), the outline's current entry, and the cursor the
+ * editor and the preview share.
  */
 export function createViewMode(o: ViewModeOptions) {
 	const { tabManager, settings, documentSession, flushBeforeLeavingEditableMode, readFile, renderTabPreviewFromRaw, tick, addToast, t } = o;
 
 	const isEditing = () => tabManager.activeTab?.isEditing ?? false;
-	const isSplit = () => tabManager.activeTab?.isSplit ?? false;
-	const hasEditorPane = () => isEditing() || isSplit();
-	const hasPreviewPane = () => !isEditing() || isSplit();
+	const hasEditorPane = isEditing;
+	const hasPreviewPane = () => !isEditing();
 
 	/**
 	 * The source line the reader is on, for the outline to follow (#169).
@@ -122,7 +123,6 @@ export function createViewMode(o: ViewModeOptions) {
 		const line = o.lineCoords.toBufferLine(point.line);
 		cursorByTab[tabId] = { line, column: point.column };
 		followToc('cursor', point.line);
-		if (isSplit()) o.editorPane?.setCursor(line, point.column);
 	}
 
 	function handleEditorScrollSync(position: ScrollSyncPosition) {
@@ -135,21 +135,6 @@ export function createViewMode(o: ViewModeOptions) {
 		if (position.line !== undefined) {
 			followToc('editor', tabAnchorForEditorTopLine(o.lineCoords, asBufferLine(position.line)));
 		}
-
-		if (splitScrollSyncOn()) {
-			o.scrollPreviewToSyncPosition(position);
-		}
-	}
-
-	/**
-	 * Scroll sync is a split-view feature, and `isScrollSynced` outlives the
-	 * split: it is the tab's remembered choice for the next one. Out of split
-	 * the other pane is still mounted at zero width, so a position mapped
-	 * through it drags the visible pane off the line Ctrl+E put it on (#799).
-	 */
-	function splitScrollSyncOn() {
-		const tab = tabManager.activeTab;
-		return !!tab?.isSplit && tab.isScrollSynced;
 	}
 
 	/**
@@ -164,14 +149,6 @@ export function createViewMode(o: ViewModeOptions) {
 		if (anchorLine === null) return;
 		tabManager.updateTabAnchorLine(tabId, anchorLine);
 		followToc('preview', anchorLine);
-	}
-
-	function syncEditorToPreviewScroll(target: HTMLElement) {
-		const editorPane = o.editorPane;
-		if (!splitScrollSyncOn() || !editorPane) return;
-
-		const position = o.getPreviewScrollSyncPosition(target);
-		editorPane.syncScrollToPosition(position);
 	}
 
 	/**
@@ -198,12 +175,13 @@ export function createViewMode(o: ViewModeOptions) {
 		if (!tab) return;
 
 		if (isEditing()) {
+			// 분할 보기의 창은 둘 다 편집기다. 미리보기는 창 하나를 통째로 쓰므로 분할 중에는 가지 않는다.
+			if (tabManager.splitOpen) return;
 			// Back to reading. The preview renders the buffer, not the file, so no
 			// save is needed (#168). The tab stays dirty, and closing it or the
 			// window (`settleForExit`) still asks.
 			await flushBeforeLeavingEditableMode(tab);
-			// Ctrl+E lands on the line the other pane was showing, mapped the way
-			// split view maps it (#799).
+			// Ctrl+E lands on the line the other pane was showing (#799).
 			const position = o.editorPane?.scrollSyncPosition() ?? null;
 			previewPlacing = position !== null;
 			tab.isEditing = false;
@@ -279,7 +257,7 @@ export function createViewMode(o: ViewModeOptions) {
 	 * yet: `toggleEdit` only flips a flag, and the `Editor` it mounts — and the
 	 * `editorPane` binding that reaches it — arrive on the next render. The
 	 * viewer's effect spends it the moment they do, and immediately when the
-	 * editor is already on screen (split view).
+	 * editor is already on screen.
 	 */
 	let pendingEditReveal = $state<BufferLineRange | null>(null);
 
@@ -331,33 +309,18 @@ export function createViewMode(o: ViewModeOptions) {
 		const selected = getSelectionSourceRange();
 
 		if (!hasPreviewPane()) {
-			// 단독 편집 화면에서 단축키는 라이브 편집과 원문 편집을 전환한다.
+			// 편집 화면에서 단축키는 라이브 편집과 원문 편집을 전환한다. 분할 보기에서는 포커스가 있는 창만 바뀐다.
 			const tab = tabManager.activeTab;
-			if (tab) tab.sourceOnly = !tab.sourceOnly;
+			const view = tabManager.focusedView;
+			if (tab) tabManager.setSourceOnlyIn(tab.id, view, !tabManager.sourceOnlyIn(tab, view));
 			return;
 		}
 
-		if (isSplit() && !selected) {
-			// Deliberately nothing.
-			//
-			// What ⌘E is asked for is the ability to edit, and split view
-			// already grants it — the editor is on screen. With no selection
-			// there is no fragment to travel to either, so every remaining
-			// reading of the chord is a LAYOUT change nobody asked for: closing
-			// the preview on a mistyped ⌘E costs the reader the pane and a
-			// second keystroke to get it back, while doing nothing costs
-			// nothing. ⌘\ opens and closes the split, and stays the only way.
-			return;
-		}
-
-		// Reading, or split with a selection: same as the context menu's "Edit".
+		// Reading: same as the context menu's "Edit".
 		await editSourceRange(selected);
 	}
 
-	/**
-	 * Open the editor on `range`. Toggles into edit mode when `isEditing` is
-	 * false, including split view entered from reading mode.
-	 */
+	/** Open the editor on `range`. Toggles into edit mode when `isEditing` is false. */
 	async function editSourceRange(range: LineRange | null) {
 		if (!isEditing()) await toggleEdit();
 		// `toggleEdit` swallows a failed read and stays in reading mode. Arming
@@ -375,63 +338,85 @@ export function createViewMode(o: ViewModeOptions) {
 		return () => editSourceRange(target);
 	}
 
-	async function toggleSplitView(tabId: string) {
+	/**
+	 * 분할 보기에 띄울 탭을 편집 상태로 만든다. 분할 보기의 두 창은 모두 편집기이고 첫 입력부터
+	 * 자동 저장이 걸리므로, 버퍼가 파일 전체여야 한다(비어 있거나 큰 파일의 앞부분만 읽은 버퍼를
+	 * 저장하면 파일이 잘린다). 홈 탭은 문서가 아니라서 띄우지 않는다.
+	 */
+	async function ensureEditable(tabId: string): Promise<boolean> {
 		const tab = tabManager.tabs.find((t) => t.id === tabId);
-		if (!tab) return;
+		if (!tab || isHomePath(tab.path)) return false;
 
-		if (!tab.isSplit) {
-			// Split view is an editor, and its first keystroke arms auto-save.
-			// The buffer must be complete first (not empty, not a large file's
-			// partial read), or auto-save writes a truncated file.
-			if (tab.path && !tab.isEditing && !tab.rawContent) {
-				const mayApply = claimTabForRead(tab.id);
-				try {
-					// Checked, like every other read that fills an editable
-					// buffer: split view is an editor, so this tab must carry
-					// the fidelity of its own decode rather than inherit one.
-					const [content, lossy, encoding] = await readFile(tab.path);
-					if (!mayApply()) return;
+		if (tab.path && !tab.isEditing && !tab.rawContent) {
+			const mayApply = claimTabForRead(tab.id);
+			try {
+				// 편집할 버퍼를 채우는 다른 읽기와 같이, 디코딩이 온전했는지도 탭에 적는다.
+				const [content, lossy, encoding] = await readFile(tab.path);
+				if (mayApply()) {
 					tabManager.setTabDecodedLossy(tab.id, lossy);
 					tabManager.setTabEncoding(tab.id, encoding);
 					tabManager.setTabRawContent(tab.id, content);
-				} catch (e) {
-					console.error('Failed to load raw content for split view', e);
 				}
+			} catch (e) {
+				console.error('Failed to load raw content for split view', e);
 			}
-			if (!(await documentSession.ensureFullContent(tab.id))) {
-				addToast(t('toast.partialDocument', settings.language), 'error');
-				return;
-			}
-			tabManager.setSplitEnabled(tab.id, true);
-		} else {
-			// Like leaving edit mode: the surviving pane renders the buffer, so
-			// nothing is saved or asked.
-			await flushBeforeLeavingEditableMode(tab);
-			tabManager.setSplitEnabled(tab.id, false);
-			await renderPreviewLeavingEditableMode(tab);
 		}
+		if (!(await documentSession.ensureFullContent(tab.id))) {
+			addToast(t('toast.partialDocument', settings.language), 'error');
+			return false;
+		}
+		tab.isEditing = true;
+		return true;
 	}
 
-	/** The title bar's three mode buttons (#806): go straight to one, from any. */
+	/**
+	 * 분할 보기를 열고 닫는다(⌘\). 열 때는 보던 탭을 오른쪽 보기에도 띄운다: 탭이 하나뿐이어도
+	 * 쓸 수 있고, 한 문서의 두 곳을 나란히 보는 쓰임이 바로 된다. 닫으면 오른쪽 보기의 탭이
+	 * 왼쪽으로 돌아간다.
+	 */
+	async function toggleSplitView() {
+		if (tabManager.splitOpen) return tabManager.closeSplit();
+		const tab = tabManager.activeTab;
+		if (tab) await cloneToOtherView(tab.id);
+	}
+
+	/** 탭 메뉴의 "오른쪽 화면에도 열기"(복제). 같은 버퍼를 반대쪽 보기에도 띄운다. */
+	async function cloneToOtherView(tabId: string) {
+		if (await ensureEditable(tabId)) tabManager.cloneToOtherView(tabId);
+	}
+
+	/**
+	 * 탭 메뉴의 "오른쪽 화면으로 이동". `from`은 메뉴를 연 탭 줄의 보기다: 양쪽에 떠 있는 탭은
+	 * 그쪽에서 빠지고 반대쪽에만 남는다.
+	 */
+	async function moveToOtherView(tabId: string, from?: TabView) {
+		const tab = tabManager.tabs.find((item) => item.id === tabId);
+		if (!tab) return;
+		const source = tab.view === 'both' ? (from ?? tabManager.focusedView) : tab.view;
+		if (await ensureEditable(tabId)) tabManager.moveToView(tabId, oppositeView(source));
+	}
+
+	/** The mode the active tab is in, as the focused view shows it. */
+	function currentViewMode(tab: Tab): ViewMode {
+		return viewModeOf({ isEditing: tab.isEditing, sourceOnly: tabManager.sourceOnlyIn(tab, tabManager.focusedView) });
+	}
+
+	/** The title bar's mode buttons (#806): go straight to one, from any. */
 	async function setViewMode(target: ViewMode) {
 		const tab = tabManager.activeTab;
-		if (!tab || viewModeOf(tab) === target) return;
-		if (target === 'split') return toggleSplitView(tab.id);
-		if (target === 'edit' || target === 'source') {
-			if (!tab.isEditing && !tab.isSplit) {
-				if (target === 'edit') await editSourceRange(getSelectionSourceRange());
-				else await toggleEdit();
-				if (tabManager.activeTab?.id !== tab.id || !tab.isEditing) return;
-			}
-			tab.isEditing = true;
-			tab.sourceOnly = target === 'source';
-			if (tab.isSplit) tabManager.setSplitEnabled(tab.id, false);
-			return;
+		if (!tab || currentViewMode(tab) === target) return;
+		if (target === 'preview') {
+			// 분할 보기에는 미리보기가 없다(`toggleEdit`).
+			if (tabManager.splitOpen) return;
+			tab.sourceOnly = false;
+			return toggleEdit();
 		}
-		tab.sourceOnly = false;
-		if (!tab.isSplit) return toggleEdit();
-		tab.isEditing = false;
-		await toggleSplitView(tab.id);
+		if (!tab.isEditing) {
+			if (target === 'edit') await editSourceRange(getSelectionSourceRange());
+			else await toggleEdit();
+			if (tabManager.activeTab?.id !== tab.id || !tab.isEditing) return;
+		}
+		tabManager.setSourceOnlyIn(tab.id, tabManager.focusedView, target === 'source');
 	}
 
 	return {
@@ -452,14 +437,17 @@ export function createViewMode(o: ViewModeOptions) {
 		placePreviewCursor,
 		handleEditorScrollSync,
 		followPreviewScroll,
-		syncEditorToPreviewScroll,
 		toggleEdit,
 		restoreAfterLeavingEditor,
 		getContextMenuSourceRange,
 		toggleEditView,
 		editSourceRange,
 		editSourceRangeAt,
+		ensureEditable,
 		toggleSplitView,
+		cloneToOtherView,
+		moveToOtherView,
+		currentViewMode,
 		setViewMode,
 	};
 }

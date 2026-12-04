@@ -149,10 +149,10 @@ describe('view mode without saving', () => {
 	const IN_BUFFER = '# saved heading\n\nan edit that was never written to disk\n';
 
 	/**
-	 * A tab holding unsaved edits to a real file, in whichever editable pane the
-	 * caller names, with the file on disk still carrying the pre-edit text.
+	 * A tab holding unsaved edits to a real file, in the editor, with the file on
+	 * disk still carrying the pre-edit text.
 	 */
-	function dirtyTab(mode: 'edit' | 'split', path = '/notes/note.md') {
+	function dirtyTab(mode: 'edit', path = '/notes/note.md') {
 		tabManager.closeAll();
 		const fakes = freshFakes();
 		fakes.disk.set(path, ON_DISK);
@@ -160,7 +160,6 @@ describe('view mode without saving', () => {
 		const tab = tabManager.activeTab!;
 		tabManager.setTabRawContent(tab.id, ON_DISK);
 		tab.isEditing = mode === 'edit';
-		tabManager.setSplitEnabled(tab.id, mode === 'split');
 		tabManager.updateTabRawContent(tab.id, IN_BUFFER);
 		assert.equal(tab.isDirty, true, 'precondition: the tab is dirty');
 		return { tab, fakes, viewMode: buildViewMode(fakes) };
@@ -218,7 +217,7 @@ describe('view mode without saving', () => {
 	});
 
 	test('auto-save still flushes on the way out, because the debounce is about to be dropped', async () => {
-		// The auto-save effect requires `isEditing || isSplit`, so this is the last
+		// The auto-save effect requires `isEditing`, so this is the last
 		// chance to honour "save automatically" for these edits.
 		settings.autoSave = true;
 		const { tab, fakes, viewMode } = dirtyTab('edit');
@@ -266,42 +265,34 @@ describe('view mode without saving', () => {
 		);
 	});
 
-	// --------------------------------------------------- closing the split view
+	// ------------------------------------------- opening and closing the split view
 
-	test('closing split view on a dirty file neither asks nor writes', async () => {
-		settings.autoSave = false;
-		const { tab, fakes, viewMode } = dirtyTab('split');
+	test('opening and closing the split view on a dirty file neither asks, writes nor reads', async () => {
+		// 분할 보기는 같은 버퍼를 창 하나에 더 띄울 뿐이다. 탭은 여닫는 내내 편집기에 있으므로
+		// 자동 저장의 타이머도 그대로 돌고, 여기서 따로 저장하거나 파일을 다시 읽을 일이 없다.
+		for (const autoSave of [false, true]) {
+			settings.autoSave = autoSave;
+			const { tab, fakes, viewMode } = dirtyTab('edit');
 
-		await viewMode.toggleSplitView(tab.id);
+			await viewMode.toggleSplitView();
+			assert.equal(tabManager.splitOpen, true);
+			await viewMode.toggleSplitView();
+			assert.equal(tabManager.splitOpen, false);
 
-		assert.deepEqual(fakes.saveCalls, []);
-		assert.equal(fakes.disk.get(tab.path), ON_DISK, 'the file is untouched');
-		assert.equal(tab.isSplit, false);
-		assert.equal(tab.isDirty, true);
-		assert.equal(tab.content, rendered(IN_BUFFER), 'the surviving pane keeps showing the buffer');
+			assert.deepEqual(fakes.saveCalls, [], `autoSave=${autoSave}`);
+			assert.deepEqual(fakes.readCalls, []);
+			assert.equal(fakes.disk.get(tab.path), ON_DISK, 'the file is untouched');
+			assert.equal(tab.rawContent, IN_BUFFER);
+			assert.equal(tab.isDirty, true);
+			assert.equal(tab.isEditing, true);
+		}
 	});
 
-	test('closing split view honours auto-save the same way leaving edit mode does', async () => {
-		settings.autoSave = true;
-		const { tab, fakes, viewMode } = dirtyTab('split');
-
-		await viewMode.toggleSplitView(tab.id);
-
-		assert.deepEqual(fakes.saveCalls, [tab.id]);
-		assert.equal(tab.isSplit, false);
-		assert.equal(tab.content, rendered(IN_BUFFER));
-	});
-
-	test('the view toggles no longer re-read the file to leave an editable pane', async () => {
+	test('leaving the editor no longer re-reads the file', async () => {
 		settings.autoSave = false;
 		const edit = dirtyTab('edit');
 		await edit.viewMode.toggleEdit();
 		assert.deepEqual(edit.fakes.readCalls, [], 'leaving the editor read the file');
-
-		const split = dirtyTab('split');
-		await split.viewMode.toggleSplitView(split.tab.id);
-		assert.deepEqual(split.fakes.readCalls, [], 'closing the split read the file');
-		assert.equal(split.tab.rawContent, IN_BUFFER);
 	});
 
 	// ------------------------------------------- entering an editable pane (#379)
@@ -325,7 +316,7 @@ describe('view mode without saving', () => {
 		assert.equal(tab.rawContent, '# caf�\n');
 	});
 
-	test('entering split view reads the fidelity and stores it', async () => {
+	test('opening the split view reads the fidelity and stores it', async () => {
 		// An empty buffer (a restored tab not read yet) is read before the split
 		// opens, and that read decides the flag too.
 		const tab = readingTab('');
@@ -335,16 +326,17 @@ describe('view mode without saving', () => {
 		fakes.lossy = true;
 		fakes.encoding = 'windows-1252';
 
-		await buildViewMode(fakes).toggleSplitView(tab.id);
+		await buildViewMode(fakes).toggleSplitView();
 
 		assert.deepEqual(fakes.readCalls, [tab.path]);
-		assert.equal(tab.isSplit, true);
+		assert.equal(tabManager.splitOpen, true);
+		assert.equal(tab.isEditing, true);
 		assert.equal(tab.hasReplacementChars, true, 'the lossy decode was not recorded on the tab');
 		assert.equal(tab.encoding, 'windows-1252');
 		assert.equal(tab.rawContent, '# caf�\n');
 	});
 
-	test('entering split view completes a partial buffer instead of trusting it', async () => {
+	test('opening the split view completes a partial buffer instead of trusting it', async () => {
 		// The old guard was `!tab.rawContent`, which a partial buffer satisfies:
 		// split view opened on the truncated text, the first keystroke made it
 		// dirty, and auto-save wrote it back 1.5s later.
@@ -352,9 +344,10 @@ describe('view mode without saving', () => {
 		const fakes = freshFakes();
 		fakes.fullContent = false;
 
-		await buildViewMode(fakes).toggleSplitView(partial.id);
+		await buildViewMode(fakes).toggleSplitView();
 
-		assert.equal(partial.isSplit, false, 'split view opened over a buffer that could not be completed');
+		assert.equal(tabManager.splitOpen, false, 'split view opened over a buffer that could not be completed');
+		assert.equal(partial.isEditing, false);
 		assert.deepEqual(fakes.toasts, ['toast.partialDocument']);
 
 		// The empty-buffer read goes through the store, so a tab restored empty
@@ -365,9 +358,9 @@ describe('view mode without saving', () => {
 		const reads = freshFakes();
 		reads.disk.set(unread.path, '# whole file\n');
 
-		await buildViewMode(reads).toggleSplitView(unread.id);
+		await buildViewMode(reads).toggleSplitView();
 
-		assert.equal(unread.isSplit, true);
+		assert.equal(unread.view, 'both');
 		assert.equal(unread.rawContent, '# whole file\n');
 		assert.equal(unread.isTruncated, false, 'the read left the tab flagged partial');
 	});
@@ -426,45 +419,6 @@ describe('view mode without saving', () => {
 			settings.tocFollows = 'scroll';
 		}
 		assert.deepEqual(asked, [{ cursorIntoView: true }, { cursorIntoView: false }]);
-	});
-
-	// Scroll sync is split view's. The tab keeps `isScrollSynced` after the split
-	// closes, and out of split the other pane is still mounted at zero width, so
-	// syncing through it dragged the visible pane off its line on every Ctrl+E.
-	test('scroll sync left on in split view stays off once the split closes', () => {
-		tabManager.closeAll();
-		tabManager.addTab('/notes/note.md');
-		const tab = tabManager.activeTab!;
-		tabManager.setSplitEnabled(tab.id, true);
-		if (!tab.isScrollSynced) tabManager.toggleScrollSync(tab.id);
-		const toPreview: unknown[] = [];
-		const toEditor: unknown[] = [];
-		const viewMode = buildViewMode(freshFakes(), {
-			scrollPreviewToSyncPosition: (position) => void toPreview.push(position),
-			editorPane: {
-				syncScrollToPosition: (position) => void toEditor.push(position),
-				scrollSyncPosition: () => null,
-				setCursor: () => {},
-			},
-		});
-		const position = at(40);
-		const preview = document.createElement('article');
-
-		viewMode.handleEditorScrollSync(position);
-		viewMode.syncEditorToPreviewScroll(preview);
-		assert.equal(toPreview.length, 1, 'precondition: split view syncs the preview');
-		assert.equal(toEditor.length, 1, 'precondition: split view syncs the editor');
-
-		tabManager.setSplitEnabled(tab.id, false);
-		tab.isEditing = true;
-		assert.equal(tab.isScrollSynced, true, 'the tab still remembers the choice');
-
-		viewMode.handleEditorScrollSync(position);
-		viewMode.syncEditorToPreviewScroll(preview);
-		assert.equal(toPreview.length, 1, 'the hidden preview was scrolled from the editor');
-		assert.equal(toEditor.length, 1, 'the editor was scrolled from the hidden preview');
-		// Editor top line 40 is anchor line 42 in the buffer, 39 in the body.
-		assert.equal(viewMode.tocActiveLine, 39, 'the outline still follows the editor');
 	});
 
 	test('leaving the editor moves the outline to the line the preview lands on', async () => {

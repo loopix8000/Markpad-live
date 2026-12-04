@@ -5,6 +5,7 @@ import postcss from 'postcss';
 import { duplicateNameSuffixes } from '../src/lib/utils/duplicateTabNames.js';
 import { HOME_TAB_PATH } from '../src/lib/utils/homeTab.js';
 import { getTabFileActions,hasRealFilePath } from '../src/lib/utils/tabFileActions.js';
+import { insertionPoint, isOffStrip, STRIP_SLACK, viewDropAction, viewUnderPoint } from '../src/lib/utils/tabViewDrop.ts';
 import { closestSlotIndex,dragDistance } from '../src/lib/utils/tabReorder.js';
 import type { Tab } from '../src/lib/stores/tabs.svelte.js';
 import { asRendererLine,EDITOR_ANCHOR_LINE_OFFSET } from '../src/lib/utils/lineCoordinates.js';
@@ -127,6 +128,94 @@ describe('tab reorder', () => {
 	});
 });
 
+describe('dragging a tab to the other view', () => {
+	// 탭 줄 안에서 끄는 것은 순서 바꾸기다. 포인터가 문서 영역의 반대쪽 보기 위로 가면
+	// 놓는 순간 탭이 그 보기로 간다. 분할이 닫혀 있으면 문서 영역의 오른쪽 절반이 그 자리다.
+	const AREA = { left: 0, top: 36, width: 1000, height: 600 };
+
+	test('with no split, the part that would become the right view is the drop target', () => {
+		const hit = viewUnderPoint({ x: 800, y: 300 }, { left: AREA, right: null });
+		assert.equal(hit?.view, 'right');
+		// 칠하는 영역은 놓은 뒤 오른쪽 보기가 차지할 바로 그 자리다.
+		assert.deepEqual(hit?.box, { left: 500, top: 36, width: 500, height: 600 });
+		assert.equal(viewUnderPoint({ x: 200, y: 300 }, { left: AREA, right: null })?.view, 'left');
+
+		// 나눔 비율을 기억하고 있으면 그 비율로 나뉠 자리다.
+		const narrowLeft = viewUnderPoint({ x: 400, y: 300 }, { left: AREA, right: null }, 0.3);
+		assert.deepEqual(narrowLeft, { view: 'right', box: { left: 300, top: 36, width: 700, height: 600 } });
+		assert.equal(viewUnderPoint({ x: 299, y: 300 }, { left: AREA, right: null }, 0.3)?.view, 'left');
+
+		// 문서 영역 밖(제목 표시줄)과 홈 화면(문서 영역 없음)은 놓을 자리가 아니다.
+		assert.equal(viewUnderPoint({ x: 800, y: 10 }, { left: AREA, right: null }), null);
+		assert.equal(viewUnderPoint({ x: 800, y: 300 }, { left: null, right: null }), null);
+	});
+
+	test('a tab leaves its strip only when pulled across it, never along it', () => {
+		// 줄을 따라 끄는 것은 순서 바꾸기다. 줄 끝을 한참 지나도 그렇다.
+		const strip = { left: 40, top: 0, width: 400, height: 36 };
+		assert.equal(isOffStrip({ x: 900, y: 18 }, strip, 'x'), false);
+		// 손이 조금 흔들린 것은 줄을 벗어난 것이 아니다.
+		assert.equal(isOffStrip({ x: 100, y: 36 + STRIP_SLACK }, strip, 'x'), false);
+		assert.equal(isOffStrip({ x: 100, y: 36 + STRIP_SLACK + 1 }, strip, 'x'), true);
+
+		// 세로 탭 줄은 옆으로 끌어내야 벗어난다.
+		const column = { left: 0, top: 36, width: 200, height: 600 };
+		assert.equal(isOffStrip({ x: 100, y: 2000 }, column, 'y'), false);
+		assert.equal(isOffStrip({ x: 200 + STRIP_SLACK + 1, y: 300 }, column, 'y'), true);
+	});
+
+	test('a tab dropped on a strip goes in beside the tab nearest the pointer', () => {
+		const slots = [
+			{ left: 0, top: 0, width: 100, height: 26 },
+			{ left: 104, top: 0, width: 100, height: 26 },
+		];
+		// 탭의 앞쪽 절반이면 그 앞에, 뒤쪽 절반이면 그 뒤에 끼어든다.
+		assert.deepEqual(insertionPoint(slots, { x: 20, y: 10 }, 'x'), { index: 0, after: false });
+		assert.deepEqual(insertionPoint(slots, { x: 80, y: 10 }, 'x'), { index: 0, after: true });
+		assert.deepEqual(insertionPoint(slots, { x: 110, y: 10 }, 'x'), { index: 1, after: false });
+		// 줄의 빈 자리에 놓으면 맨 끝이다.
+		assert.deepEqual(insertionPoint(slots, { x: 900, y: 10 }, 'x'), { index: 1, after: true });
+		assert.equal(insertionPoint([], { x: 0, y: 0 }, 'x'), null);
+
+		const column = [{ left: 0, top: 0, width: 200, height: 30 }, { left: 0, top: 32, width: 200, height: 30 }];
+		assert.deepEqual(insertionPoint(column, { x: 50, y: 60 }, 'y'), { index: 1, after: true });
+	});
+
+	test('with the split open, each view is its own drop target, tab strip included', () => {
+		const views = { left: { left: 0, top: 36, width: 300, height: 600 }, right: { left: 304, top: 36, width: 696, height: 600 } };
+		assert.deepEqual(viewUnderPoint({ x: 600, y: 40 }, views), { view: 'right', box: views.right });
+		assert.deepEqual(viewUnderPoint({ x: 100, y: 500 }, views), { view: 'left', box: views.left });
+		// 나눔 막대 위는 어느 쪽도 아니다.
+		assert.equal(viewUnderPoint({ x: 302, y: 300 }, views), null);
+	});
+
+	test('a tab dropped on the other view moves there', () => {
+		const drag = { tabView: 'left', target: 'right', splitOpen: true, tabCount: 3, copy: false } as const;
+		assert.equal(viewDropAction(drag), 'move');
+		assert.equal(viewDropAction({ ...drag, tabView: 'right', target: 'left' }), 'move');
+		// 분할을 여는 끌기도 같다.
+		assert.equal(viewDropAction({ ...drag, splitOpen: false }), 'move');
+	});
+
+	test('a tab dropped where it already is goes nowhere', () => {
+		const drag = { tabView: 'left', target: 'left', splitOpen: true, tabCount: 3, copy: false } as const;
+		assert.equal(viewDropAction(drag), null);
+		assert.equal(viewDropAction({ ...drag, copy: true }), null);
+		// 양쪽에 떠 있는 탭은 어느 쪽에 놓아도 이미 거기에 있다.
+		assert.equal(viewDropAction({ ...drag, tabView: 'both', target: 'right' }), null);
+	});
+
+	test('holding Ctrl or Alt shows the tab on both sides instead', () => {
+		assert.equal(viewDropAction({ tabView: 'left', target: 'right', splitOpen: true, tabCount: 3, copy: true }), 'clone');
+	});
+
+	test('the only tab of an unsplit window is shown on both sides, because moving it would change nothing', () => {
+		// 옮기면 왼쪽이 비어 오른쪽 보기가 다시 왼쪽이 된다. 끌어서 나눈다는 뜻을 살리는 길은 복제뿐이다.
+		assert.equal(viewDropAction({ tabView: 'left', target: 'right', splitOpen: false, tabCount: 1, copy: false }), 'clone');
+		assert.equal(viewDropAction({ tabView: 'left', target: 'right', splitOpen: false, tabCount: 2, copy: false }), 'move');
+	});
+});
+
 describe('cross-window tab transfer payload', () => {
 	// Cross-window tab transfer: snapshot in the source window → JSON through
 	// the Rust broker → strict validation → rebuild in the destination. The
@@ -151,9 +240,8 @@ describe('cross-window tab transfer payload', () => {
 			editorViewState: { cursorState: 'monaco-live-object' },
 			scrollPercentage: 0.42,
 			anchorLine: asRendererLine(7),
-			isSplit: true,
-			splitRatio: 0.3,
-			isScrollSynced: true,
+			// 분할 보기의 오른쪽에 놓여 있던 탭. 배치는 창의 것이라 옮겨 가지 않는다.
+			view: 'right',
 			hasReplacementChars: false,
 			encoding: 'UTF-8',
 			scrollHistory: [],
@@ -189,9 +277,8 @@ describe('cross-window tab transfer payload', () => {
 		assert.equal(arrived.originalContent, source.originalContent);
 		assert.equal(arrived.isDirty, true);
 		assert.equal(arrived.isEditing, true);
-		assert.equal(arrived.isSplit, true);
-		assert.equal(arrived.splitRatio, source.splitRatio);
-		assert.equal(arrived.isScrollSynced, true);
+		// 받는 창이 자기 배치에 맞춰 놓을 때까지는 왼쪽 보기의 탭이다.
+		assert.equal(arrived.view, 'left');
 		assert.equal(arrived.scrollTop, source.scrollTop);
 		assert.equal(arrived.scrollPercentage, source.scrollPercentage);
 		assert.equal(arrived.anchorLine, source.anchorLine);
@@ -274,9 +361,6 @@ describe('cross-window tab transfer payload', () => {
 			'originalContent',
 			'isDirty',
 			'isEditing',
-			'isSplit',
-			'isScrollSynced',
-			'splitRatio',
 			'scrollTop',
 			'scrollPercentage',
 			'anchorLine',
@@ -377,7 +461,6 @@ describe('background edit-only tab position', () => {
 		return {
 			id: 'background',
 			isEditing: true,
-			isSplit: false,
 			editorViewState: viewStateAtLine(40),
 			rawContent: 'body\n'.repeat(200),
 			anchorLine: asRendererLine(0),
@@ -413,15 +496,6 @@ describe('background edit-only tab position', () => {
 		// with an older one, on the commoner path.
 		const stale = tab({ isEditing: false, anchorLine: asRendererLine(120) });
 		assert.equal(outgoingTabAnchorLine(stale, 'some-other-tab'), 120);
-	});
-
-	test('a split tab keeps the position its preview wrote', () => {
-		// A split tab has its preview on screen writing `anchorLine` on every scroll
-		// event, and the editor beside it is scrolled independently unless
-		// `isScrollSynced`. Its record is a real reading position; the view state is
-		// a second opinion about a different pane.
-		const split = tab({ isSplit: true, anchorLine: asRendererLine(120) });
-		assert.equal(outgoingTabAnchorLine(split, 'some-other-tab'), 120);
 	});
 
 	test('the active tab keeps what the live editor just flushed onto it', () => {

@@ -6,7 +6,7 @@
 	import type { LiveEditor } from '../live/editor.js';
 	import { isReplaceKey, MAX_FIND_MATCHES, type FindScopeStatus, type FindStatus } from '../live/find.js';
 	import { settings, wheelZoomFactor } from '../stores/settings.svelte.js';
-	import { tabManager } from '../stores/tabs.svelte.js';
+	import { tabManager, type TabView } from '../stores/tabs.svelte.js';
 	import { fontFamilyValue } from '../utils/fontFamily.js';
 	import { platformOf } from '../utils/platform.js';
 	import { modifierFor, shortcutLabel } from '../utils/shortcuts.js';
@@ -19,8 +19,11 @@
 	import '@milkdown/kit/prose/view/style/prosemirror.css';
 	import '@milkdown/kit/prose/tables/style/tables.css';
 
-	let { tabId, value, language, sourceMode = false, focusOnMount = true, onswitchmode, readOnly, zoomLevel, sharedCursor, onscrollsync, oncursor, onerror } = $props<{
-		tabId: string; value: string; language: string; sourceMode?: boolean; focusOnMount?: boolean; onswitchmode?: () => void; readOnly: boolean; zoomLevel: number;
+	let { tabId, view = 'left', value, language, sourceMode = false, focusOnMount = true, onswitchmode, readOnly, zoomLevel, sharedCursor, onscrollsync, oncursor, onerror } = $props<{
+		tabId: string;
+		/** 분할 보기의 어느 쪽 창에 놓였는지. 편집기는 이 보기에서 고른 탭일 때만 편집을 받는다. */
+		view?: TabView;
+		value: string; language: string; sourceMode?: boolean; focusOnMount?: boolean; onswitchmode?: () => void; readOnly: boolean; zoomLevel: number;
 		sharedCursor: { line: number; column: number } | null;
 		onscrollsync: (position: ScrollSyncPosition) => void;
 		oncursor: (line: BufferLine, column: number) => void;
@@ -61,8 +64,11 @@
 	let drag = $state<{ x: number; y: number; height: number } | null>(null);
 	let lastEditable: boolean | undefined;
 	let pending: (() => void) | undefined;
-	const path = $derived(tabManager.activeTab?.path ?? '');
-	const writable = () => !readOnly && tabManager.activeTabId === tabId;
+	// 활성 탭이 아니라 이 편집기의 탭이다: 분할 보기에서는 포커스가 없는 창에도 편집기가 떠 있다.
+	const tab = $derived(tabManager.tabs.find(item => item.id === tabId));
+	const path = $derived(tab?.path ?? '');
+	const shown = () => tabManager.activeIdIn(view) === tabId;
+	const writable = () => !readOnly && shown();
 	function sync(instance: LiveEditor) {
 		instance.load(value, sourceMode || language !== 'markdown', path);
 		if (lastEditable !== writable()) {
@@ -79,12 +85,12 @@
 			settings.zoomBy(wheelZoomFactor(e.deltaY));
 		};
 		pane.addEventListener('wheel', wheel, { passive: false });
-		import('../live/editor.js').then(module => current ? module.openLiveEditor(id, sourceMode ? 'source' : 'live') : undefined).then(instance => {
-			if (!instance || !current || tabManager.activeTabId !== id) return;
+		import('../live/editor.js').then(module => current ? module.openLiveEditor(id, sourceMode ? 'source' : 'live', view) : undefined).then(instance => {
+			if (!instance || !current || !shown()) return;
 			host.append(instance.root);
 			instance.host = {
 				editable: writable, path: () => path,
-				changed: text => { if (writable() && tabManager.activeTab?.rawContent !== text) tabManager.updateTabRawContent(id, text); },
+				changed: text => { if (writable() && tab?.rawContent !== text) tabManager.updateTabRawContent(id, text); },
 				cursor: (line, column) => {
 					cursor = { line, column };
 					oncursor(asBufferLine(line), column);
@@ -105,13 +111,10 @@
 			if (focusOnMount) instance.view.focus();
 			if (restored) pane.scrollTop = instance.scroll;
 			else if (sharedCursor) setCursor(sharedCursor.line, sharedCursor.column);
-			else {
-				const tab = tabManager.activeTab;
-				if (tab && tab.anchorLine > 0) {
-					const line = editorTopLineForTabAnchor(lineCoordinates(instance.source.text), tab.anchorLine);
-					syncScrollToPosition({section: 'body', line, ratio: tab.scrollPercentage ?? 0});
-				} else pane.scrollTop = (tab?.scrollPercentage ?? 0) * (pane.scrollHeight - pane.clientHeight);
-			}
+			else if (tab && tab.anchorLine > 0) {
+				const line = editorTopLineForTabAnchor(lineCoordinates(instance.source.text), tab.anchorLine);
+				syncScrollToPosition({section: 'body', line, ratio: tab.scrollPercentage ?? 0});
+			} else pane.scrollTop = (tab?.scrollPercentage ?? 0) * (pane.scrollHeight - pane.clientHeight);
 			pending?.();
 			if (instance.view.hasFocus()) instance.reportCursor();
 		}).catch(reason => { if (current) { failed = true; onerror(String(reason)); } });
@@ -430,7 +433,7 @@
 		<span>{t('editor.status.lineCol',settings.language).replace('{{line}}',String(cursor.line)).replace('{{col}}',String(cursor.column))}</span>
 		{#if settings.wordCount}<span>{t('editor.status.words',settings.language).replace('{{count}}',String(words))}</span>{/if}
 		{#if settings.characterCount}<span>{t('editor.status.characters',settings.language).replace('{{count}}',characters.total.toLocaleString()).replace('{{withoutSpaces}}',characters.withoutSpaces.toLocaleString())}</span>{/if}
-		<span>{language}</span><span>{tabManager.activeTab?.encoding ?? 'UTF-8'}</span>
+		<span>{language}</span><span>{tab?.encoding ?? 'UTF-8'}</span>
 	</div>
 {/if}
 <Modal show={palette} title={t('menu.commandPalette',settings.language)} message="" showInput bind:inputValue={filter}

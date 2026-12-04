@@ -9,6 +9,7 @@ import { chordsFor, formatChord, modifierFor, SHORTCUT_GROUPS, type ShortcutEntr
 import type { ViewMode } from '../src/lib/utils/titlebarToolbar.js';
 import type { ViewerCommand } from '../src/lib/utils/viewerKeymap.js';
 import { tabListMenuItems, tabMenuItems } from '../src/lib/utils/tabContextMenu.js';
+import { HOME_TAB_PATH } from '../src/lib/utils/homeTab.js';
 import { translations } from './allTranslations.js';
 import { type Chord, documentKeymap, PLATFORMS, toMonacoLabel, viewerCommandCalls } from './keymapHarness.js';
 
@@ -121,7 +122,7 @@ describe('shortcut registry', () => {
 	function menuAccelerators(): Array<{ text: string; accelerator: string; action: MenuNode & { kind: 'item' | 'check' } }> {
 		const flatten = (nodes: readonly MenuNode[]): MenuNode[] =>
 			nodes.flatMap((node) => (node.kind === 'submenu' ? flatten(node.items) : [node]));
-		return flatten(buildMenuModel({ language: 'en', viewMode: 'edit', liveMode: true, hasEditorPane: true, showToc: true, showTabs: true, showEditorToolbar: true, previewFullWidth: false })).flatMap((node) =>
+		return flatten(buildMenuModel({ language: 'en', viewMode: 'edit', splitOpen: false, liveMode: true, hasEditorPane: true, showToc: true, showTabs: true, showEditorToolbar: true, previewFullWidth: false })).flatMap((node) =>
 			(node.kind === 'item' || node.kind === 'check') && node.accelerator
 				? [{ text: node.text, accelerator: node.accelerator, action: node }]
 				: [],
@@ -659,7 +660,7 @@ describe('formatting shortcuts keymap', () => {
 		// above both layers above, and neither of them could see it.
 		const flatten = (nodes: readonly MenuNode[]): MenuNode[] =>
 			nodes.flatMap((node) => (node.kind === 'submenu' ? flatten(node.items) : [node]));
-		const claims = flatten(buildMenuModel({ language: 'en', viewMode: 'edit', liveMode: true, hasEditorPane: true, showToc: true, showTabs: true, showEditorToolbar: true, previewFullWidth: false })).flatMap(
+		const claims = flatten(buildMenuModel({ language: 'en', viewMode: 'edit', splitOpen: false, liveMode: true, hasEditorPane: true, showToc: true, showTabs: true, showEditorToolbar: true, previewFullWidth: false })).flatMap(
 			(node) =>
 				(node.kind === 'item' || node.kind === 'check') && /^CmdOrCtrl\+[TN]$/.test(node.accelerator ?? '')
 					? [[node.accelerator, node.action]]
@@ -678,6 +679,7 @@ describe('macOS app menu', () => {
 	const base: MenuState = {
 		language: 'en',
 		viewMode: 'preview',
+		splitOpen: false,
 		liveMode: true,
 		hasEditorPane: false,
 		showToc: true,
@@ -721,25 +723,28 @@ describe('macOS app menu', () => {
 		return node;
 	}
 
-	test('Edit Mode is checked while the editor shows, and disabled in split where ⌘E does nothing', () => {
-		for (const [viewMode, checked, enabled] of [
-			['preview', false, true],
-			['edit', true, true],
-			['split', true, false],
-			[null, false, true],
+	test('Edit Mode is checked while the live editor shows', () => {
+		for (const [viewMode, checked] of [
+			['preview', false],
+			['edit', true],
+			// 원문 편집에서 ⌘E는 라이브 편집으로 돌아가므로 체크가 꺼져 있다.
+			['source', false],
+			[null, false],
 		] as const) {
 			const item = check({ ...base, viewMode }, 'Edit Mode');
 			assert.equal(item.checked, checked, `${viewMode}: checked`);
-			assert.equal(item.enabled ?? true, enabled, `${viewMode}: enabled`);
+			assert.equal(item.enabled ?? true, true, `${viewMode}: enabled`);
 			assert.deepEqual(item.action, { viewer: 'toggle-edit-view' });
 		}
 	});
 
-	test('Split View is checked exactly in split', () => {
-		for (const viewMode of ['preview', 'edit', 'split', null] as (ViewMode | null)[]) {
-			const item = check({ ...base, viewMode }, 'Split View');
-			assert.equal(item.checked, viewMode === 'split');
-			assert.deepEqual(item.action, { viewer: 'toggle-split-view' });
+	test('Split View is checked exactly while the split is open, whatever each pane shows', () => {
+		for (const viewMode of ['preview', 'edit', 'source', null] as (ViewMode | null)[]) {
+			for (const splitOpen of [false, true]) {
+				const item = check({ ...base, viewMode, splitOpen }, 'Split View');
+				assert.equal(item.checked, splitOpen);
+				assert.deepEqual(item.action, { viewer: 'toggle-split-view' });
+			}
 		}
 	});
 
@@ -892,6 +897,65 @@ describe('tab context menus', () => {
 				[t('menu.undoCloseTab', 'en'), `${mod}+Shift+T`],
 			]);
 		}
+	});
+
+	test('the tab menu offers the other side by name, and says which strip it was opened on', () => {
+		// 분할 보기의 탭 줄에서 연 메뉴는 그 줄의 보기를 함께 보낸다: 양쪽에 떠 있는 탭을
+		// "닫기"나 "왼쪽 화면으로 이동"으로 그쪽에서만 내리려면 어느 쪽인지 알아야 한다.
+		const sent: [string, unknown][] = [];
+		const menu = (tab: { id: string; path: string; view?: 'left' | 'right' | 'both' }, view?: 'left' | 'right', tabCount = 2) =>
+			tabMenuItems({
+				tab,
+				view,
+				language: 'en',
+				osType: 'windows',
+				tabCount,
+				fileActionItems: [],
+				moveToWindowItems: [],
+				emit: (event, payload) => void sent.push([event, payload]),
+			});
+		const item = (items: ReturnType<typeof menu>, key: Parameters<typeof t>[0]) => {
+			const found = items.find((candidate) => candidate.label === t(key, 'en'));
+			assert.ok(found, `${key} is not on the tab menu`);
+			return found;
+		};
+
+		// 분할 보기 밖: 탭은 오른쪽으로 가고, 닫기는 예전처럼 탭 id만 보낸다.
+		const plain = menu({ id: 'tab-1', path: '/notes/a.md', view: 'left' });
+		for (const key of ['menu.moveToRightView', 'menu.cloneToRightView', 'menu.closeFile'] as const) item(plain, key).onClick?.();
+		assert.deepEqual(sent, [
+			['menu-tab-move-view', { tabId: 'tab-1' }],
+			['menu-tab-clone-view', { tabId: 'tab-1' }],
+			['menu-tab-close', 'tab-1'],
+		]);
+
+		// 문구는 탭이 갈 쪽을 밝힌다: 오른쪽 보기의 탭은 왼쪽으로 간다.
+		const onRight = menu({ id: 'tab-1', path: '/notes/a.md', view: 'right' }, 'right');
+		item(onRight, 'menu.moveToLeftView');
+		item(onRight, 'menu.cloneToLeftView');
+		assert.ok(!onRight.some((candidate) => candidate.label === t('menu.moveToRightView', 'en')));
+
+		// 오른쪽 탭 줄에서 연, 양쪽에 떠 있는 탭: 이쪽에서 빠져 왼쪽에 남는다.
+		sent.length = 0;
+		const cloned = menu({ id: 'tab-1', path: '/notes/a.md', view: 'both' }, 'right', 1);
+		assert.equal(item(cloned, 'menu.cloneToLeftView').disabled, true, 'it is already in both views');
+		assert.ok(!item(cloned, 'menu.moveToLeftView').disabled, 'taking a clone down works with a single tab');
+		for (const key of ['menu.moveToLeftView', 'menu.closeFile', 'menu.closeOtherTabs', 'menu.closeTabsToRight'] as const) item(cloned, key).onClick?.();
+		const here = { tabId: 'tab-1', view: 'right' };
+		assert.deepEqual(sent, [
+			['menu-tab-move-view', here],
+			['menu-tab-close', here],
+			['menu-tab-close-others', here],
+			['menu-tab-close-right', here],
+		]);
+
+		// 창에 하나뿐인 탭은 옮길 곳이 없고, 홈 탭은 문서가 아니다.
+		const only = menu({ id: 'tab-1', path: '/notes/a.md', view: 'left' }, undefined, 1);
+		assert.equal(item(only, 'menu.moveToRightView').disabled, true);
+		assert.ok(!item(only, 'menu.cloneToRightView').disabled, 'but it can be shown on both sides');
+		const home = menu({ id: 'home', path: HOME_TAB_PATH, view: 'left' });
+		assert.equal(item(home, 'menu.moveToRightView').disabled, true);
+		assert.equal(item(home, 'menu.cloneToRightView').disabled, true);
 	});
 });
 
