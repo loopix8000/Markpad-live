@@ -280,6 +280,7 @@ export default {
         noMatches: 'Ingen resultater',
         caseSensitive: 'Skill mellom store og små bokstaver',
         wholeWord: 'Bare hele ord',
+        inSelection: 'Søk i utvalg',
         replacePlaceholder: 'Erstatt',
         replace: 'Erstatt',
         replaceAll: 'Erstatt alle',

@@ -283,6 +283,7 @@ export default {
         noMatches: '没有结果',
         caseSensitive: '区分大小写',
         wholeWord: '全词匹配',
+        inSelection: '在选定内容中查找',
         replacePlaceholder: '替换',
         replace: '替换',
         replaceAll: '全部替换',

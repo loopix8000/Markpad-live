@@ -280,6 +280,7 @@ export default {
         noMatches: 'Geen resultaten',
         caseSensitive: 'Hoofdlettergevoelig',
         wholeWord: 'Heel woord',
+        inSelection: 'Zoeken in selectie',
         replacePlaceholder: 'Vervangen',
         replace: 'Vervangen',
         replaceAll: 'Alles vervangen',

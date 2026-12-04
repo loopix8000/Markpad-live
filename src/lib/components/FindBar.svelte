@@ -345,11 +345,9 @@
 		transition:fly={{ y: -8, duration: 120 }}
 		onkeydown={handleKeydown}>
 		<div class="find-input-wrap">
-			<svg class="find-icon" width="14" height="14" viewBox="0 0 24 24" fill="none"
-				stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-				aria-hidden="true">
-				<circle cx="11" cy="11" r="7"></circle>
-				<line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+			<svg class="find-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<circle cx="11" cy="11" r="8"></circle>
+				<path d="m21 21-4.3-4.3"></path>
 			</svg>
 			<input
 				bind:this={inputEl}
@@ -363,30 +361,28 @@
 			<span class="find-count" class:no-matches={!!query && matchCount === 0}>
 				{countLabel()}
 			</span>
+			<!-- 옵션 단추는 편집기의 찾기 창처럼 입력 칸 안에 둔다. -->
+			<button
+				type="button"
+				class="find-toggle"
+				class:active={caseSensitive}
+				title={t('find.caseSensitive', language)}
+				aria-label={t('find.caseSensitive', language)}
+				aria-pressed={caseSensitive}
+				onclick={() => (caseSensitive = !caseSensitive)}>
+				Aa
+			</button>
+			<button
+				type="button"
+				class="find-toggle whole-word"
+				class:active={wholeWord}
+				title={t('find.wholeWord', language)}
+				aria-label={t('find.wholeWord', language)}
+				aria-pressed={wholeWord}
+				onclick={() => (wholeWord = !wholeWord)}>
+				ab
+			</button>
 		</div>
-
-		<button
-			type="button"
-			class="find-toggle"
-			class:active={caseSensitive}
-			title={t('find.caseSensitive', language)}
-			aria-label={t('find.caseSensitive', language)}
-			aria-pressed={caseSensitive}
-			onclick={() => (caseSensitive = !caseSensitive)}>
-			Aa
-		</button>
-		<button
-			type="button"
-			class="find-toggle"
-			class:active={wholeWord}
-			title={t('find.wholeWord', language)}
-			aria-label={t('find.wholeWord', language)}
-			aria-pressed={wholeWord}
-			onclick={() => (wholeWord = !wholeWord)}>
-			ab|
-		</button>
-
-		<div class="find-divider"></div>
 
 		<button
 			type="button"
@@ -395,9 +391,9 @@
 			aria-label={t('find.previous', language)}
 			disabled={matchCount === 0}
 			onclick={prev}>
-			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-				stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-				<polyline points="18 15 12 9 6 15"></polyline>
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="m5 12 7-7 7 7"></path>
+				<path d="M12 19V5"></path>
 			</svg>
 		</button>
 		<button
@@ -407,9 +403,9 @@
 			aria-label={t('find.next', language)}
 			disabled={matchCount === 0}
 			onclick={next}>
-			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-				stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-				<polyline points="6 9 12 15 18 9"></polyline>
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M12 5v14"></path>
+				<path d="m19 12-7 7-7-7"></path>
 			</svg>
 		</button>
 		<button
@@ -418,16 +414,16 @@
 			title={t('find.close', language)}
 			aria-label={t('find.close', language)}
 			onclick={close}>
-			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-				stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-				<line x1="18" y1="6" x2="6" y2="18"></line>
-				<line x1="6" y1="6" x2="18" y2="18"></line>
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M18 6 6 18"></path>
+				<path d="m6 6 12 12"></path>
 			</svg>
 		</button>
 	</div>
 {/if}
 
 <style>
+	/* 편집기의 찾기 창(`Editor.svelte`의 `.live-find`)과 같은 모양이다. */
 	.find-bar {
 		position: absolute;
 		top: 8px;
@@ -435,15 +431,18 @@
 		z-index: 50;
 		display: flex;
 		align-items: center;
-		gap: 4px;
-		padding: 4px 6px;
-		background: var(--bg-tertiary, var(--color-canvas-subtle));
+		gap: 2px;
+		width: 440px;
+		max-width: calc(100% - 32px);
+		box-sizing: border-box;
+		padding: 8px;
+		background: var(--color-canvas-overlay, var(--color-canvas-default));
 		border: 1px solid var(--color-border-muted);
-		border-radius: 6px;
-		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
-		font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-		font-size: 12px;
-		color: var(--text-primary, var(--color-fg-default));
+		border-radius: 8px;
+		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
+		font-family: var(--win-font, 'Segoe UI', sans-serif);
+		font-size: 13px;
+		color: var(--color-fg-default);
 		user-select: none;
 	}
 
@@ -451,20 +450,26 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		padding: 2px 6px;
+		flex: 1;
+		min-width: 0;
+		box-sizing: border-box;
+		height: 30px;
+		padding: 0 5px 0 9px;
+		margin-right: 4px;
 		background: var(--color-canvas-default);
-		border: 1px solid var(--color-border-muted);
-		border-radius: 4px;
-		min-width: 220px;
+		border: 1px solid var(--color-border-default, var(--color-border-muted));
+		border-radius: 5px;
+		transition: border-color 0.1s, box-shadow 0.1s;
 	}
 
 	.find-input-wrap:focus-within {
 		border-color: var(--color-accent-fg);
+		box-shadow: 0 0 0 2px var(--color-accent-subtle, rgba(67, 138, 243, 0.25));
 	}
 
 	.find-icon {
 		flex-shrink: 0;
-		opacity: 0.6;
+		color: var(--color-fg-muted);
 	}
 
 	.find-input {
@@ -475,76 +480,84 @@
 		background: transparent;
 		color: inherit;
 		font: inherit;
-		padding: 4px 0;
+		padding: 0;
+	}
+
+	.find-input::placeholder {
+		color: var(--color-fg-muted);
+		opacity: 0.8;
 	}
 
 	.find-count {
 		flex-shrink: 0;
-		font-size: 11px;
-		opacity: 0.7;
+		font-size: 12px;
+		color: var(--color-fg-muted);
 		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
 	}
 
+	.find-count:empty {
+		display: none;
+	}
+
 	.find-count.no-matches {
-		color: #d73a49;
-		opacity: 1;
+		color: var(--color-danger-fg, #d73a49);
 	}
 
-	.find-toggle {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 24px;
-		height: 24px;
-		padding: 0 4px;
-		border: 1px solid transparent;
-		border-radius: 4px;
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		font-size: 11px;
-		cursor: pointer;
-		font-family: inherit;
-	}
-
-	.find-toggle:hover {
-		background: var(--color-neutral-muted, rgba(128, 128, 128, 0.15));
-	}
-
-	.find-toggle.active {
-		background: var(--color-accent-subtle, rgba(67, 138, 243, 0.25));
-		border-color: var(--color-accent-fg);
-		color: var(--color-accent-fg);
-	}
-
-	.find-divider {
-		width: 1px;
-		height: 18px;
-		background: var(--color-border-muted);
-		margin: 0 2px;
-	}
-
+	.find-toggle,
 	.find-btn {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 24px;
-		height: 24px;
+		flex: none;
 		padding: 0;
-		border: none;
-		border-radius: 4px;
+		border: 0;
+		border-radius: 5px;
 		background: transparent;
-		color: inherit;
+		color: var(--color-fg-muted);
+		font: inherit;
 		cursor: pointer;
+		transition: background-color 0.1s, color 0.1s;
 	}
 
+	.find-toggle {
+		width: 24px;
+		height: 22px;
+		border-radius: 4px;
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: -0.02em;
+	}
+
+	.find-toggle.whole-word {
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+
+	.find-btn {
+		width: 30px;
+		height: 30px;
+	}
+
+	.find-toggle:hover,
 	.find-btn:hover:not(:disabled) {
+		color: var(--color-fg-default);
 		background: var(--color-neutral-muted, rgba(128, 128, 128, 0.15));
 	}
 
+	.find-toggle:focus-visible,
+	.find-btn:focus-visible {
+		outline: 2px solid var(--color-accent-fg);
+		outline-offset: -1px;
+	}
+
+	.find-toggle.active {
+		background: var(--color-accent-subtle, rgba(67, 138, 243, 0.2));
+		color: var(--color-accent-fg);
+	}
+
 	.find-btn:disabled {
-		opacity: 0.4;
+		opacity: 0.35;
 		cursor: default;
 	}
 

@@ -280,6 +280,7 @@ export default {
         noMatches: 'Žádné výsledky',
         caseSensitive: 'Rozlišovat velikost písmen',
         wholeWord: 'Celá slova',
+        inSelection: 'Hledat ve výběru',
         replacePlaceholder: 'Nahradit',
         replace: 'Nahradit',
         replaceAll: 'Nahradit vše',

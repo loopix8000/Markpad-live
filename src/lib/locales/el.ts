@@ -280,6 +280,7 @@ export default {
         noMatches: 'Κανένα αποτέλεσμα',
         caseSensitive: 'Διάκριση πεζών-κεφαλαίων',
         wholeWord: 'Ολόκληρη λέξη',
+        inSelection: 'Εύρεση στην επιλογή',
         replacePlaceholder: 'Αντικατάσταση',
         replace: 'Αντικατάσταση',
         replaceAll: 'Αντικατάσταση όλων',

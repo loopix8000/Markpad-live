@@ -280,6 +280,7 @@ export default {
         noMatches: 'Nincs találat',
         caseSensitive: 'Kis- és nagybetűk megkülönböztetése',
         wholeWord: 'Csak teljes szó',
+        inSelection: 'Keresés a kijelölésben',
         replacePlaceholder: 'Csere',
         replace: 'Csere',
         replaceAll: 'Összes cseréje',

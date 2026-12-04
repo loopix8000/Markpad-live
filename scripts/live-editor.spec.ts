@@ -5,6 +5,7 @@ import { commands } from '../src/lib/bindings.js';
 import { clipboardMarkdown, embedFile, writeSelection } from '../src/lib/live/clipboard.js';
 import { openLiveEditor, type LiveEditor } from '../src/lib/live/editor.js';
 import { findRanges, MAX_FIND_MATCHES, replaceAllFind } from '../src/lib/live/find.js';
+import { revealOffset } from '../src/lib/live/reveal.js';
 import { platformOf } from '../src/lib/utils/platform.js';
 import { chordsFor, SHORTCUTS } from '../src/lib/utils/shortcuts.js';
 import { retainLiveEditors } from '../src/lib/live/tabs.js';
@@ -387,6 +388,81 @@ test('find keeps its matches current while the document is edited', async () => 
 	assert.deepEqual(marked(e), []);
 });
 
+describe('find scrolls to what it found', () => {
+	// ProseMirror의 `scrollIntoView`는 편집기에 포커스가 있을 때만 굴린다. 찾기 창에 글자를 치는 동안에는
+	// 포커스가 그 입력 칸에 있어서, 결과가 선택되고 표시되는데도 화면은 제자리였다.
+
+	/** 편집기를 600px 높이의 굴리는 창 안에 두고, 문단 하나를 20px 높이의 줄로 친다(jsdom에는 배치가 없다). */
+	function inScroller(e: LiveEditor) {
+		const scroller = document.createElement('div');
+		scroller.style.overflowY = 'auto';
+		document.body.append(scroller);
+		scroller.append(e.root);
+		Object.defineProperty(scroller, 'clientHeight', { value: 600 });
+		Object.defineProperty(scroller, 'clientWidth', { value: 800 });
+		vi.spyOn(e.view, 'coordsAtPos').mockImplementation((pos: number) => {
+			const top = e.view.state.doc.resolve(pos).index(0) * 20 - scroller.scrollTop;
+			return { top, bottom: top + 20, left: 100, right: 110 };
+		});
+		open.push({ root: scroller } as unknown as LiveEditor);
+		return scroller;
+	}
+
+	test('typing a query in the find box brings the match on screen', async () => {
+		const e = await edit('find-scroll', `${'filler line\n\n'.repeat(60)}needle here`);
+		const scroller = inScroller(e);
+		// 포커스는 찾기 창의 입력 칸에 있다.
+		const input = document.createElement('input');
+		document.body.append(input);
+		input.focus();
+		assert.ok(!e.view.hasFocus());
+
+		const status = e.search({ text: 'needle', caseSensitive: false, wholeWord: false });
+		assert.equal(status.active, 0);
+		const at = e.view.state.selection.$from.index(0) * 20 - scroller.scrollTop;
+		assert.ok(scroller.scrollTop > 0, 'the editor did not scroll to the match');
+		assert.ok(at > 96 && at < 600 - 24, `the match landed at ${at}px, out of the visible part of the pane`);
+		input.remove();
+	});
+
+	test('stepping to the next match scrolls to it, and a match already in view stays put', async () => {
+		const e = await edit('find-scroll-step', `needle one\n\n${'filler line\n\n'.repeat(60)}needle two\n\nneedle three`);
+		const scroller = inScroller(e);
+		const query = { text: 'needle', caseSensitive: false, wholeWord: false };
+		scroller.scrollTop = 0;
+		e.search(query);
+		const afterFirst = scroller.scrollTop;
+
+		e.findNext();
+		assert.ok(scroller.scrollTop > afterFirst, 'the next match is far down the document');
+		const settled = scroller.scrollTop;
+		// 바로 아래 줄의 결과는 이미 보인다: 읽던 자리를 옮기지 않는다.
+		e.findNext();
+		assert.equal(scroller.scrollTop, settled);
+	});
+
+	test('no match scrolls nothing', async () => {
+		const e = await edit('find-scroll-none', `${'filler line\n\n'.repeat(60)}end`);
+		const scroller = inScroller(e);
+		scroller.scrollTop = 300;
+		e.search({ text: 'absent', caseSensitive: false, wholeWord: false });
+		e.endSearch();
+		assert.equal(scroller.scrollTop, 300);
+	});
+
+	test('a match out of view is centred, and one inside the margins is left alone', () => {
+		const margin = { before: 96, after: 24 };
+		// 화면 아래에 있는 결과: 가운데로 온다.
+		assert.equal(revealOffset({ start: 1000, end: 1020 }, 600, margin), 710);
+		// 화면 위에 있는 결과.
+		assert.equal(revealOffset({ start: -500, end: -480 }, 600, margin), -790);
+		assert.equal(revealOffset({ start: 200, end: 220 }, 600, margin), 0);
+		// 찾기 창 아래에 깔린 자리와 아래쪽 가장자리는 보이는 자리가 아니다.
+		assert.notEqual(revealOffset({ start: 40, end: 60 }, 600, margin), 0);
+		assert.notEqual(revealOffset({ start: 570, end: 590 }, 600, margin), 0);
+	});
+});
+
 describe('replace', () => {
 	const query = (text: string, options: { caseSensitive?: boolean; wholeWord?: boolean } = {}) =>
 		({ text, caseSensitive: false, wholeWord: false, ...options });
@@ -490,6 +566,107 @@ describe('replace', () => {
 		}
 		press({ key: 'h', code: 'KeyH', ctrlKey: true });
 		assert.deepEqual(asked, ['windows:replace', 'linux:replace', 'macos:replace']);
+	});
+});
+
+// VS Code의 '선택 영역에서 찾기'. 범위는 문서 위치로 기억하고 편집을 따라 옮긴다.
+describe('find in selection', () => {
+	const query = (text: string) => ({ text, caseSensitive: false, wholeWord: false });
+	const TEXT = 'cat one\n\ncat two cat\n\ncat three';
+	// 둘째 문단 "cat two cat"의 문서 위치.
+	const FROM = 10;
+	const TO = 21;
+	const scoped = (e: LiveEditor) => Array.from(e.view.dom.querySelectorAll('.live-find-scope'), part => part.textContent).join('');
+
+	test('only matches inside the selection count, and the range outlives the selection find moves', async () => {
+		const e = await edit('scope', TEXT);
+		e.select(FROM, TO);
+		// 찾기 창을 열면 찾기가 선택을 첫 결과로 옮긴다. 그 뒤에 켜도 처음 고른 범위를 쓴다.
+		assert.equal(e.search(query('cat')).count, 4);
+		assert.deepEqual([e.view.state.selection.from, e.view.state.selection.to], [FROM, FROM + 3]);
+		assert.deepEqual(e.searchInSelection(true), { count: 2, active: 0, truncated: false });
+		assert.equal(scoped(e), 'cat two cat');
+		// 범위 안에서만 돈다.
+		assert.deepEqual([e.findNext().active, e.findNext().active, e.findNext(true).active], [1, 0, 1]);
+		assert.ok(e.view.state.selection.from >= FROM && e.view.state.selection.to <= TO);
+		// 찾을 말을 바꿔도 범위는 남는다.
+		assert.equal(e.search(query('one')).count, 0);
+		assert.equal(e.search(query('two')).count, 1);
+		assert.equal(e.searchInSelection(false).count, 1);
+		assert.equal(e.search(query('cat')).count, 4);
+		assert.equal(scoped(e), '');
+	});
+
+	test('a match that only partly lies in the selection is left out', async () => {
+		const e = await edit('scope-edge', TEXT);
+		// "at two ca": 양 끝의 "cat"은 한 글자씩 범위 밖에 있다.
+		e.select(FROM + 1, TO - 1);
+		e.search(query('cat'));
+		assert.equal(e.searchInSelection(true).count, 0);
+		assert.equal(e.search(query('two')).count, 1);
+	});
+
+	test('replace all changes the selection only, and the range still covers the same text', async () => {
+		const e = await edit('scope-replace-all', TEXT);
+		e.select(FROM, TO);
+		e.search(query('cat'));
+		e.searchInSelection(true);
+		assert.equal(e.replaceAll('lion'), 2);
+		assert.equal(e.source.text, 'cat one\n\nlion two lion\n\ncat three');
+		assert.equal(scoped(e), 'lion two lion');
+		assert.equal(e.search(query('lion')).count, 2);
+		assert.equal(e.search(query('cat')).count, 0);
+		assert.equal(e.replaceAll('x'), 0);
+		assert.equal(e.source.text, 'cat one\n\nlion two lion\n\ncat three');
+	});
+
+	test('replacing one match at a time stays inside the selection, edges included', async () => {
+		const e = await edit('scope-replace', TEXT);
+		e.select(FROM, TO);
+		e.search(query('cat'));
+		e.searchInSelection(true);
+		e.replace('cats');
+		e.replace('cats');
+		assert.equal(e.source.text, 'cat one\n\ncats two cats\n\ncat three');
+		// 범위 끝에 있던 결과를 바꾼 글자도 범위에 남는다.
+		assert.equal(scoped(e), 'cats two cats');
+	});
+
+	test('the range follows edits, and goes away with the search or when the document is read again', async () => {
+		const e = await edit('scope-edit', TEXT);
+		e.select(FROM, TO);
+		e.search(query('cat'));
+		e.searchInSelection(true);
+		e.view.dispatch(e.view.state.tr.insertText('cat ', FROM + 4));
+		assert.equal(scoped(e), 'cat cat two cat');
+		e.view.dispatch(e.view.state.tr.insertText('cat ', 1));
+		assert.equal(e.search(query('cat')).count, 3);
+		e.endSearch();
+		assert.deepEqual([e.scopeStatus().scoped, scoped(e)], [false, '']);
+
+		e.select(1, 4);
+		e.search(query('cat'));
+		assert.equal(e.searchInSelection(true).count, 1);
+		e.load('cat again', false, '');
+		assert.equal(e.scopeStatus().scoped, false);
+		assert.equal(e.search(query('cat')).count, 1);
+	});
+
+	test('the host hears when there is a selection to search in and when the range is on', async () => {
+		const e = await edit('scope-status', TEXT);
+		const seen: string[] = [];
+		e.host = { ...e.host!, scope: status => seen.push(`${status.scoped ? 'scoped' : 'whole'}/${status.available ? 'selection' : 'none'}`) };
+		// 고른 것이 없으면 켜도 문서 전체에서 찾는다.
+		e.search(query('cat'));
+		assert.equal(e.searchInSelection(true).count, 4);
+		assert.deepEqual(seen, []);
+		e.select(FROM, TO);
+		e.search(query('cat'));
+		e.searchInSelection(true);
+		// 다른 곳을 눌러 선택을 풀어도 켜 둔 범위는 남는다.
+		e.select(1);
+		e.endSearch();
+		assert.deepEqual(seen, ['whole/selection', 'scoped/selection', 'scoped/none', 'whole/none']);
 	});
 });
 

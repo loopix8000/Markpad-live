@@ -280,6 +280,7 @@ export default {
         noMatches: 'Không có kết quả',
         caseSensitive: 'Phân biệt hoa thường',
         wholeWord: 'Khớp toàn bộ từ',
+        inSelection: 'Tìm trong vùng chọn',
         replacePlaceholder: 'Thay thế',
         replace: 'Thay thế',
         replaceAll: 'Thay thế tất cả',

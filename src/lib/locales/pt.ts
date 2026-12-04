@@ -280,6 +280,7 @@ export default {
         noMatches: 'Sem resultados',
         caseSensitive: 'Maiúsculas/minúsculas',
         wholeWord: 'Palavra inteira',
+        inSelection: 'Localizar na seleção',
         replacePlaceholder: 'Substituir',
         replace: 'Substituir',
         replaceAll: 'Substituir tudo',

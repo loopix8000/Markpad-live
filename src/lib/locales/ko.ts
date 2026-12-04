@@ -281,6 +281,7 @@ export default {
         noMatches: '결과 없음',
         caseSensitive: '대소문자 구분',
         wholeWord: '단어 단위로 찾기',
+        inSelection: '선택 영역에서 찾기',
         replacePlaceholder: '바꿀 내용',
         replace: '바꾸기',
         replaceAll: '모두 바꾸기',

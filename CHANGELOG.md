@@ -2,6 +2,12 @@
 
 Each release's notes are taken from its section here. Add a section for the new version before running the Build and Release workflow.
 
+## 0.1.9
+
+- Find in selection, as in VS Code. Select some text in the editor, open find and press the new button beside the arrows: only matches inside the selection are counted, stepped through and replaced, and the range stays highlighted until you turn the button off or close find.
+- The find panels have a new look: a wider box with the match count and options inside it, and icon buttons for stepping, replacing and replacing all.
+- Find in the editor now scrolls to the match it selects. Typing in the find box, or pressing Enter there, used to highlight the match without bringing it on screen.
+
 ## 0.1.8
 
 - A divider now always separates the tab bar from the editor toolbar and the document, instead of appearing only once the preview was scrolled.

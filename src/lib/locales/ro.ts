@@ -280,6 +280,7 @@ export default {
         noMatches: 'Niciun rezultat',
         caseSensitive: 'Potrivire majuscule/minuscule',
         wholeWord: 'Potrivire cuvânt întreg',
+        inSelection: 'Găsește în selecție',
         replacePlaceholder: 'Înlocuiește',
         replace: 'Înlocuiește',
         replaceAll: 'Înlocuiește tot',

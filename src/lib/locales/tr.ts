@@ -280,6 +280,7 @@ export default {
         noMatches: 'Sonuç yok',
         caseSensitive: 'Büyük/küçük harf eşleştir',
         wholeWord: 'Tam sözcük eşleştir',
+        inSelection: 'Seçimde bul',
         replacePlaceholder: 'Değiştir',
         replace: 'Değiştir',
         replaceAll: 'Tümünü değiştir',

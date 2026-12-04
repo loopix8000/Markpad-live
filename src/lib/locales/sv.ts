@@ -280,6 +280,7 @@ export default {
         noMatches: 'Inga resultat',
         caseSensitive: 'Matcha skiftläge',
         wholeWord: 'Matcha hela ord',
+        inSelection: 'Sök i markering',
         replacePlaceholder: 'Ersätt',
         replace: 'Ersätt',
         replaceAll: 'Ersätt alla',

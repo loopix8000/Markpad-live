@@ -351,6 +351,7 @@ const en = {
         noMatches: 'No results',
         caseSensitive: 'Match case',
         wholeWord: 'Match whole word',
+        inSelection: 'Find in Selection',
         replacePlaceholder: 'Replace',
         replace: 'Replace',
         replaceAll: 'Replace all',

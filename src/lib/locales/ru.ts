@@ -280,6 +280,7 @@ export default {
         noMatches: 'Нет результатов',
         caseSensitive: 'Учитывать регистр',
         wholeWord: 'Слово целиком',
+        inSelection: 'Найти в выделенном',
         replacePlaceholder: 'Заменить',
         replace: 'Заменить',
         replaceAll: 'Заменить все',

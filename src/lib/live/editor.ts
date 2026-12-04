@@ -17,7 +17,8 @@ import { localSrc } from '../utils/markdown.js';
 import { closeCodeFence, editableFenceSchema, openCodeFence } from './codeFence.js';
 import { frontmatter, math, protectSource, sourceBlock, SourceDocument } from './source.js';
 import { selectInlineCode } from './markRange.js';
-import { findPlugin, findStatus, isReplaceKey, refreshFind, replaceAllFind, replaceFind, stepFind, type FindQuery, type FindStatus } from './find.js';
+import { findPlugin, findScope, findStatus, isReplaceKey, refreshFind, replaceAllFind, replaceFind, scopeFind, stepFind, type FindQuery, type FindScopeStatus, type FindStatus } from './find.js';
+import { revealSelection } from './reveal.js';
 import { trackLiveTab } from './tabs.js';
 import { textCaseCommand, type TextCase } from './textCase.js';
 import { startTaskDrag, type TaskChange } from '../utils/taskDrag.js';
@@ -32,6 +33,8 @@ type Host = {
 	command(action: string): void;
 	/** 편집이나 다시 읽기로 찾은 결과가 바뀌었을 때. 찾는 중일 때만 부른다. */
 	found?(status: FindStatus): void;
+	/** 찾는 범위가 생기거나 없어졌을 때, 범위로 삼을 선택이 생기거나 없어졌을 때. */
+	scope?(status: FindScopeStatus): void;
 	/** 단축키를 플랫폼에 맞게 읽는 데 쓴다. 없으면 Windows로 본다. */
 	platform?(): 'macos' | 'windows';
 };
@@ -102,6 +105,7 @@ export class LiveEditor {
 	private literal?: boolean;
 	private path = '';
 	private findQuery: FindQuery = { text: '', caseSensitive: false, wholeWord: false };
+	private reportedScope: FindScopeStatus = { scoped: false, available: false };
 	private readonly column: ColumnOptions = {
 		metrics: view => domMetrics(view),
 		editable: () => !!this.host?.editable(),
@@ -277,6 +281,7 @@ export class LiveEditor {
 				}
 				if (!next.selection.eq(previous.selection) || tr.docChanged) this.reportCursor();
 				if (tr.docChanged) this.reportFound();
+				this.reportScope();
 			},
 		});
 	}
@@ -313,10 +318,12 @@ export class LiveEditor {
 			if (!tr.doc.eq(target)) tr = state.tr.replaceWith(0, state.doc.content.size, target.content);
 			this.view.updateState(state.apply(tr));
 			this.reportFound();
+			this.reportScope();
 			return;
 		}
 		this.view.updateState(EditorState.create({ doc: this.source.doc, plugins: this.view.state.plugins }));
 		this.reportFound();
+		this.reportScope();
 	}
 	destroy() { this.host = undefined; return this.milk.destroy(); }
 	reportCursor() {
@@ -411,12 +418,29 @@ export class LiveEditor {
 	search(query: FindQuery): FindStatus {
 		this.findQuery = { ...query };
 		this.view.dispatch(refreshFind(this.view.state, this.findQuery));
-		return findStatus(this.view.state);
+		return this.revealFound();
 	}
 	findNext(back = false): FindStatus {
 		const tr = stepFind(this.view.state, back);
 		if (tr) this.view.dispatch(tr);
-		return findStatus(this.view.state);
+		return this.revealFound();
+	}
+	/**
+	 * 사용자가 고른 범위 안에서만 찾게 하거나(`on`), 다시 문서 전체에서 찾게 한다. 범위는 찾기를 끝낼 때까지,
+	 * 선택이 결과로 옮겨 간 뒤에도 남는다.
+	 */
+	searchInSelection(on: boolean): FindStatus {
+		this.view.dispatch(scopeFind(this.view.state, this.findQuery, on));
+		return this.revealFound();
+	}
+	scopeStatus(): FindScopeStatus {
+		return findScope(this.view.state);
+	}
+	/** 가리키는 결과가 보이게 굴린다. 포커스가 찾기 창에 있는 동안에는 ProseMirror가 굴리지 않는다(`reveal.ts`). */
+	private revealFound(): FindStatus {
+		const status = findStatus(this.view.state);
+		if (status.active >= 0) revealSelection(this.view);
+		return status;
 	}
 	/** 가리키는 결과를 바꾸고 다음 결과를 가리킨다. 선택이 결과 위에 있지 않으면 다음 결과로 옮기기만 한다. */
 	replace(replacement: string): FindStatus {
@@ -425,7 +449,7 @@ export class LiveEditor {
 			// 바꾸기 한 번이 실행 취소 한 번이 되도록 앞뒤 입력과 묶지 않는다.
 			if (tr) this.view.dispatch(closeHistory(tr));
 		}
-		return findStatus(this.view.state);
+		return this.revealFound();
 	}
 	/** 찾은 결과를 모두 바꾸고 바꾼 개수를 돌려준다. 실행 취소 한 번으로 모두 되돌린다. */
 	replaceAll(replacement: string): number {
@@ -435,12 +459,20 @@ export class LiveEditor {
 		this.view.dispatch(closeHistory(result.tr));
 		return result.count;
 	}
-	/** 강조를 지운다. 마지막으로 가리킨 결과는 선택된 채로 둔다. */
+	/** 강조와 찾는 범위를 지운다. 마지막으로 가리킨 결과는 선택된 채로 둔다. */
 	endSearch() {
-		if (this.findQuery.text) this.search({ ...this.findQuery, text: '' });
+		if (!this.findQuery.text && !this.scopeStatus().scoped) return;
+		this.findQuery = { ...this.findQuery, text: '' };
+		this.view.dispatch(refreshFind(this.view.state, this.findQuery, null));
 	}
 	private reportFound() {
 		if (this.findQuery.text) this.host?.found?.(findStatus(this.view.state));
+	}
+	private reportScope() {
+		const status = this.scopeStatus();
+		if (status.scoped === this.reportedScope.scoped && status.available === this.reportedScope.available) return;
+		this.reportedScope = status;
+		this.host?.scope?.(status);
 	}
 	action(id: string, rows = 2, cols = 3) {
 		const { state, dispatch } = this.view;

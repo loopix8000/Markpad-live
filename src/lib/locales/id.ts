@@ -280,6 +280,7 @@ export default {
         noMatches: 'Tidak ada hasil',
         caseSensitive: 'Cocokkan huruf besar/kecil',
         wholeWord: 'Cocokkan seluruh kata',
+        inSelection: 'Cari dalam pilihan',
         replacePlaceholder: 'Ganti',
         replace: 'Ganti',
         replaceAll: 'Ganti semua',

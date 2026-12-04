@@ -280,6 +280,7 @@ export default {
         noMatches: '無符合結果',
         caseSensitive: '區分大小寫',
         wholeWord: '比對完整單字',
+        inSelection: '在選取範圍中尋找',
         replacePlaceholder: '取代',
         replace: '取代',
         replaceAll: '全部取代',

@@ -280,6 +280,7 @@ export default {
         noMatches: 'Ei tuloksia',
         caseSensitive: 'Huomioi kirjainkoko',
         wholeWord: 'Vain kokonaiset sanat',
+        inSelection: 'Etsi valinnasta',
         replacePlaceholder: 'Korvaa',
         replace: 'Korvaa',
         replaceAll: 'Korvaa kaikki',
