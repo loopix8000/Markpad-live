@@ -489,6 +489,8 @@
 					<button
 						class="home-menu-item"
 						onclick={() => popovers.openTagEditorFromHomeMenu()}>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+							><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
 						{t('menu.setWindowTag', currentLanguage)}
 					</button>
 					<button
@@ -497,6 +499,8 @@
 							popovers.homeMenuOpen = false;
 							onmergeAllWindows?.();
 						}}>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+							><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
 						{t('menu.mergeAllWindows', currentLanguage)}
 					</button>
 					{#if pinnedTags.length > 0}
@@ -1594,7 +1598,9 @@
 		padding: 4px;
 		display: flex;
 		flex-direction: column;
-		width: 200px;
+		/* 가장 긴 줄(글자 + 단축키)에 맞춰 넓어진다. 폭을 고정하면 긴 줄의 아이콘이 찌그러진다. */
+		min-width: 200px;
+		width: max-content;
 		z-index: 10006;
 		gap: 1px;
 	}
@@ -1632,7 +1638,13 @@
 	}
 
 	.home-menu-item svg {
+		flex-shrink: 0;
 		color: var(--color-fg-muted);
+	}
+
+	/* 글자와 단축키 사이를 띄운다. */
+	.home-menu-item .menu-shortcut {
+		padding-left: 16px;
 	}
 
 	.home-menu-divider {
