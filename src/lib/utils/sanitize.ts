@@ -68,7 +68,11 @@ export function sanitizeMarkdownHtml(html: string): string {
  * (`previewPatch.ts`, one changed block at a time): a round trip after the
  * filter is the one place a parser could still rewrite what the filter
  * approved.
+ *
+ * DOMPurify answers null for input it cannot parse (malformed XHTML; HTML
+ * always parses). That becomes an empty fragment: nothing is shown rather than
+ * anything the filter did not approve.
  */
 export function sanitizeMarkdownFragment(html: string): DocumentFragment {
-	return DOMPurify.sanitize(html, { ...MARKDOWN_SANITIZE_CONFIG, RETURN_DOM_FRAGMENT: true });
+	return DOMPurify.sanitize(html, { ...MARKDOWN_SANITIZE_CONFIG, RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment();
 }

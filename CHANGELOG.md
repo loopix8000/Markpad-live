@@ -10,6 +10,7 @@ Each release's notes are taken from its section here. Add a section for the new 
 - The find panels have a new look: a wider box with the match count and options inside it, and icon buttons for stepping, replacing and replacing all.
 - Find in the editor now scrolls to the match it selects. Typing in the find box, or pressing Enter there, used to highlight the match without bringing it on screen.
 - The app menu widens to fit its longest item, so **Save As** and **Export as PDF** keep their icons and their shortcuts no longer run into the label. **Window Tag** and **Merge All Windows Here** now have icons and line up with the rest.
+- The HTML sanitizer (DOMPurify) is updated to 3.5.1, which fixes two security advisories.
 
 ## 0.1.8
 
