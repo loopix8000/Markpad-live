@@ -6,6 +6,7 @@ Each release's notes are taken from its section here. Add a section for the new 
 
 - Opening or closing the split view (**Ctrl+\\**) now changes the layout in one step. The rendered document no longer flashes in the left half, and its editor no longer slides in from the edge.
 - **Reload from Disk** and **Auto-Reload** have moved from the title bar into the **More** menu, where the Auto-Reload item shows its **Ctrl+L** shortcut. If you had rearranged the title bar buttons, your arrangement is kept.
+- The JSON library (serde_json) is updated to 1.0.157, which fixes two security advisories.
 
 ## 0.1.9
 
