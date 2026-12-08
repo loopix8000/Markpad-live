@@ -113,7 +113,8 @@ import { tabManager, type Tab, type TabView } from './stores/tabs.svelte.js';
 import { tabViewDrag } from './stores/tabViewDrag.svelte.js';
 import type { TabRef } from './windowEvents.js';
 import { createTabMovers, createTransferOptions } from './sessions/windowTransfer.js';
-import { createPaneSlider, planPaneSlide, type PanesShown } from './utils/paneSlide.js';
+import { createPaneSlider, planPaneSlide, type PaneScreen } from './utils/paneSlide.js';
+import { viewModeOf } from './utils/titlebarToolbar.js';
 import { viewerCommandTable } from './utils/viewerCommands.js';
 import { dismissesToc, nearTocEdge, tocAutoCollapses } from './utils/tocOverlay.js';
 import { tooltipShift } from './utils/tooltipFit.js';
@@ -1047,23 +1048,30 @@ import { followActiveFile } from './sessions/fileWatch.svelte.js';
 	 * A view mode switch slides its panes; `utils/paneSlide.ts` says how. The
 	 * boxes and the editor's content are read before the DOM update, the slide
 	 * starts after it. A tab switch is not a mode switch and does not slide
-	 * (see the effect above).
+	 * (see the effect above), and neither does the split opening or closing,
+	 * even when it changes the mode (`planPaneSlide`).
 	 */
 	const paneSlider = createPaneSlider();
-	let panesShown: { tabId: string | null; shown: PanesShown } | null = null;
+	let paneScreen: PaneScreen | null = null;
 
 	$effect.pre(() => {
-		const now = { tabId: mainTab?.id ?? null, shown: { editor: mainIsEditing && !mainSourceOnly, viewer: mainSourceOnly || !mainIsEditing } };
+		const now: PaneScreen = {
+			tabId: mainTab?.id ?? null,
+			split: isSplit,
+			mode: viewModeOf({ isEditing: mainIsEditing, sourceOnly: mainSourceOnly }),
+		};
 		untrack(() => {
-			const last = panesShown;
-			panesShown = now;
-			if (!last || last.tabId !== now.tabId) return paneSlider.settle();
-			const plan = planPaneSlide(last.shown, now.shown);
-			if (plan && mainPanesEl && editorPaneEl && viewerPaneEl)
+			const last = paneScreen;
+			paneScreen = now;
+			const plan = planPaneSlide(last, now);
+			if (!plan) return paneSlider.settle();
+			if (mainPanesEl && editorPaneEl && viewerPaneEl)
 				paneSlider.capture({ container: mainPanesEl, editor: editorPaneEl, viewer: viewerPaneEl }, plan);
 		});
 	});
 
+	// 미끄러짐은 미리보기가 나타나거나 사라질 때, 곧 `mainIsEditing`이 바뀔 때만 계획되므로
+	// 측정한 다음에는 언제나 이 재생이 따른다.
 	$effect(() => {
 		void mainIsEditing;
 		void isSplit;

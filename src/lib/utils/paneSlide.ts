@@ -16,16 +16,41 @@
  *   Otherwise it slides out and uncovers the pane that widened.
  */
 
+import type { ViewMode } from './titlebarToolbar.js';
+
 type PaneSide = 'editor' | 'viewer';
-export type PanesShown = { editor: boolean; viewer: boolean };
+type PanesShown = { editor: boolean; viewer: boolean };
 type PaneSlidePlan = { entering: PaneSide | null; leaving: PaneSide | null };
 
 const PANE_SLIDE: KeyframeAnimationOptions = { duration: 300, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' };
 
-/** Which pane comes and which goes; null when the same panes stay on screen. */
-export function planPaneSlide(last: PanesShown, now: PanesShown): PaneSlidePlan | null {
-	const entering = !last.editor && now.editor ? 'editor' : !last.viewer && now.viewer ? 'viewer' : null;
-	const leaving = last.editor && !now.editor ? 'editor' : last.viewer && !now.viewer ? 'viewer' : null;
+/** 보기 모드마다 떠 있는 창. 원문 편집기는 viewer 창에 뜬다. */
+const PANES: Record<ViewMode, PanesShown> = {
+	preview: { editor: false, viewer: true },
+	edit: { editor: true, viewer: false },
+	source: { editor: false, viewer: true },
+};
+
+/** 왼쪽 보기가 보여 주는 것: 어느 탭을, 분할이 열린 채로, 어느 보기 모드로. */
+export type PaneScreen = { tabId: string | null; split: boolean; mode: ViewMode };
+
+/**
+ * 들어오는 창과 나가는 창. 미끄러지지 않을 때는 null.
+ *
+ * 같은 배치에서 미리보기가 나타나거나 사라질 때만 미끄러진다.
+ * - 탭을 바꾸거나 분할을 열고 닫으면 모드가 함께 바뀌어도 배치를 한 번에 바꾼다. 분할을 열면
+ *   미리보기로 보던 탭이 편집기가 되고(분할 보기의 창은 모두 편집기다), 닫으면 왼쪽 보기가
+ *   오른쪽 보기의 원문 편집을 넘겨받을 수 있다. 이때 미끄러지면 예전 미리보기가 잘린 채 반쪽
+ *   보기에 고정되고, 그 위로 편집기가 미끄러져 들어온다.
+ * - 라이브 편집과 원문 편집 사이는 편집기를 바꾸는 것이라 미끄러지지 않는다.
+ */
+export function planPaneSlide(last: PaneScreen | null, now: PaneScreen): PaneSlidePlan | null {
+	if (!last || last.tabId !== now.tabId || last.split !== now.split) return null;
+	if ((last.mode === 'preview') === (now.mode === 'preview')) return null;
+	const was = PANES[last.mode];
+	const is = PANES[now.mode];
+	const entering = !was.editor && is.editor ? 'editor' : !was.viewer && is.viewer ? 'viewer' : null;
+	const leaving = was.editor && !is.editor ? 'editor' : was.viewer && !is.viewer ? 'viewer' : null;
 	return entering || leaving ? { entering, leaving } : null;
 }
 
@@ -85,7 +110,9 @@ export function createPaneSlider() {
 	let pending: { plan: PaneSlidePlan; viewerBox: Box | null; editorCopy: HTMLElement | null; barCopy: HTMLElement | null } | null = null;
 	let running: { animations: Animation[]; cleanup: () => void } | null = null;
 
+	// 재생하지 않은 측정도 버린다. 남겨 두면 다음 재생이 이미 지나간 배치를 미끄러뜨린다.
 	function settle() {
+		pending = null;
 		const r = running;
 		running = null;
 		if (!r) return;

@@ -3,13 +3,14 @@ import { describe,test } from 'node:test';
 import postcss,{ type Rule } from 'postcss';
 
 import { asBufferLine,asRendererLine,lineCoordinates,tabAnchorForEditorTopLine } from '../src/lib/utils/lineCoordinates.js';
-import { outwardSign,planPaneSlide } from '../src/lib/utils/paneSlide.js';
+import { createPaneSlider,outwardSign,planPaneSlide,type PaneScreen } from '../src/lib/utils/paneSlide.js';
 import { getScrollSyncPositionFromPixels,getScrollTopForSyncPosition,type ScrollSyncPosition } from '../src/lib/utils/scrollSync.js';
 import { splitRatioAfterDrag,splitRatioAfterKey,splitRatioAfterMove } from '../src/lib/utils/splitPanes.ts';
 import { activeTocIdForLine,sourceLineOf,type TocLineEntry } from '../src/lib/utils/tocFollow.js';
 import { isTocOverhanging,isTocOverPreview } from '../src/lib/utils/tocOverlay.ts';
 import { FOLD_TRANSITION_MS } from '../src/lib/utils/foldLayout.js';
 import { tooltipShift } from '../src/lib/utils/tooltipFit.ts';
+import type { ViewMode } from '../src/lib/utils/titlebarToolbar.js';
 import { readSource } from './sourceTree.js';
 
 describe('scroll sync section mapping', () => {
@@ -235,21 +236,81 @@ describe('split pane ratio', () => {
 });
 
 describe('pane slide on view mode switch', () => {
-	const preview = { editor: false, viewer: true };
-	const edit = { editor: true, viewer: false };
-	const split = { editor: true, viewer: true };
+	const on = (mode: ViewMode, tabId = 'a', split = false): PaneScreen => ({ tabId, split, mode });
 
-	test('each view mode switch names the pane that comes and the one that goes', () => {
-		assert.deepEqual(planPaneSlide(preview, split), { entering: 'editor', leaving: null });
-		assert.deepEqual(planPaneSlide(split, preview), { entering: null, leaving: 'editor' });
-		assert.deepEqual(planPaneSlide(edit, split), { entering: 'viewer', leaving: null });
-		assert.deepEqual(planPaneSlide(split, edit), { entering: null, leaving: 'viewer' });
-		assert.deepEqual(planPaneSlide(preview, edit), { entering: 'editor', leaving: 'viewer' });
-		assert.deepEqual(planPaneSlide(edit, preview), { entering: 'viewer', leaving: 'editor' });
+	test('the preview coming or going names the pane that comes and the one that goes', () => {
+		assert.deepEqual(planPaneSlide(on('preview'), on('edit')), { entering: 'editor', leaving: 'viewer' });
+		assert.deepEqual(planPaneSlide(on('edit'), on('preview')), { entering: 'viewer', leaving: 'editor' });
 	});
 
-	test('the same panes on screen is no slide', () => {
-		for (const mode of [preview, edit, split]) assert.equal(planPaneSlide(mode, mode), null);
+	test('the same mode is no slide', () => {
+		for (const mode of ['preview', 'edit', 'source'] as const) assert.equal(planPaneSlide(on(mode), on(mode)), null);
+	});
+
+	// 원문 편집기는 viewer 창에 뜨므로 창으로만 보면 라이브 ↔ 원문도 창이 바뀐다. 이 전환은 미끄러지지
+	// 않았는데(재생 효과가 `mainIsEditing`만 따른다) 측정만 남아, 다음에 분할을 열 때 재생되었다.
+	test('switching between the live and source editors does not slide', () => {
+		assert.equal(planPaneSlide(on('edit'), on('source')), null);
+		assert.equal(planPaneSlide(on('source'), on('edit')), null);
+		assert.equal(planPaneSlide(on('preview'), on('source')), null);
+	});
+
+	test('the first screen and a tab switch draw at once', () => {
+		assert.equal(planPaneSlide(null, on('edit')), null);
+		assert.equal(planPaneSlide(on('preview', 'a'), on('edit', 'b')), null);
+	});
+
+	// 미리보기로 보던 탭에서 분할을 열면 그 탭이 편집기가 된다. 이 모드 변화가 미끄러지면 예전
+	// 미리보기가 잘린 채 반쪽 보기에 남고 그 위로 편집기가 미끄러져 들어왔다(README 녹화, 2026-12-04).
+	test('opening or closing the split changes the mode without a slide', () => {
+		assert.equal(planPaneSlide(on('preview', 'a', false), on('edit', 'a', true)), null);
+		// 분할을 닫을 때 왼쪽 보기가 오른쪽 보기의 모드를 넘겨받는다.
+		assert.equal(planPaneSlide(on('edit', 'a', true), on('preview', 'a', false)), null);
+	});
+
+	/** 미끄러짐이 쓰는 만큼만 흉내 낸 창. 상자는 고정값이고, 애니메이션과 고정 스타일을 적어 둔다. */
+	function fakePane(width: number) {
+		const animated: unknown[] = [];
+		const pinned: string[] = [];
+		const el = {
+			getBoundingClientRect: () => ({ left: 0, top: 0, width, height: 400 }),
+			querySelector: () => null,
+			classList: { contains: () => false },
+			style: { zIndex: '', setProperty: (name: string) => { pinned.push(name); }, removeProperty: () => {} },
+			animate: (...args: unknown[]) => {
+				animated.push(args);
+				return { finished: new Promise(() => {}), cancel: () => {} };
+			},
+		};
+		return { el: el as unknown as HTMLElement, animated, pinned };
+	}
+
+	function panes() {
+		const container = fakePane(900);
+		const editor = fakePane(900);
+		const viewer = fakePane(900);
+		return { container, editor, viewer, dom: { container: container.el, editor: editor.el, viewer: viewer.el } };
+	}
+
+	test('a captured slide plays after the DOM update', () => {
+		const slider = createPaneSlider();
+		const p = panes();
+		slider.capture(p.dom, { entering: 'editor', leaving: 'viewer' });
+		slider.play(p.dom);
+		assert.equal(p.editor.animated.length, 1);
+		assert.ok(p.viewer.pinned.includes('position'));
+	});
+
+	// 재생되지 않은 측정이 남아 있으면, 나중에 분할을 열 때 재생 효과가 그 측정으로 미리보기를
+	// 예전 상자에 고정하고 편집기를 미끄러뜨렸다.
+	test('settling discards a capture that was never played', () => {
+		const slider = createPaneSlider();
+		const p = panes();
+		slider.capture(p.dom, { entering: 'editor', leaving: 'viewer' });
+		slider.settle();
+		slider.play(p.dom);
+		assert.equal(p.editor.animated.length, 0);
+		assert.deepEqual(p.viewer.pinned, []);
 	});
 
 	test('a pane slides from its own outer edge, whichever side the editor is on', () => {
