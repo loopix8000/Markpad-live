@@ -2,6 +2,11 @@
 
 Each release's notes are taken from its section here. Add a section for the new version before running the Build and Release workflow.
 
+## 0.1.11
+
+- On Windows, an update no longer brings Markpad Live back with empty tabs in front of your documents. This happened when the app had been started by opening a file whose path contains a space: the update handed that path back in pieces, and each piece opened as a new, empty document, one of them under the document's own name.
+- After an update on Windows, Markpad Live now comes back with the windows and tabs it had, and no longer reopens the file it was first started with. With **Restore windows on launch** turned off, it opens to the home screen.
+
 ## 0.1.10
 
 - Opening or closing the split view (**Ctrl+\\**) now changes the layout in one step. The rendered document no longer flashes in the left half, and its editor no longer slides in from the edge.
