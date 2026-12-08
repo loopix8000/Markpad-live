@@ -2,6 +2,11 @@
 
 Each release's notes are taken from its section here. Add a section for the new version before running the Build and Release workflow.
 
+## 0.1.10
+
+- Opening or closing the split view (**Ctrl+\\**) now changes the layout in one step. The rendered document no longer flashes in the left half, and its editor no longer slides in from the edge.
+- **Reload from Disk** and **Auto-Reload** have moved from the title bar into the **More** menu, where the Auto-Reload item shows its **Ctrl+L** shortcut. If you had rearranged the title bar buttons, your arrangement is kept.
+
 ## 0.1.9
 
 - Split view now works as in Notepad++: two documents side by side, each side with its own tabs. Press **Ctrl+\\** to show the current document on both sides, or drag a tab out of the tab bar and drop it on the other half of the document, or among the other side's tabs, to move it there (hold **Ctrl** while dropping to show it on both sides instead). The tabs stay in the title bar, divided where the document is. The tab's right-click menu has the same actions as **Move to Right Pane** and **Also Open in Right Pane**. A document open on both sides is edited as one, while each side keeps its own scroll position and its own choice of live or source editing. The layout is restored with the window.
