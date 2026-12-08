@@ -193,7 +193,42 @@
   Pop $0
 !macroend
 
+; 업데이트 뒤에는 명령줄 인자 없이 앱을 다시 띄운다.
+;
+; 업데이터는 실행 중이던 앱의 인자를 `/ARGS` 뒤에 붙여 넘기고, 템플릿의 .onInstSuccess가
+; `${GetOptions} $CMDLINE "/ARGS"`로 읽어 새 앱에 그대로 넘긴다. 그런데 GetOptions는 값의 첫 글자와 끝
+; 글자가 같은 따옴표면 둘을 벗긴다. 탐색기에서 `C:\My Docs\a.md`를 열어 시작한 앱은 인자가 그것 하나라
+; 업데이터가 넘긴 `"C:\My Docs\a.md"`가 `C:\My Docs\a.md`가 되고, 새 앱은 `C:\My`와 `Docs\a.md`
+; 두 인자를 받는다. 둘 다 없는 파일이라 앱은 새로 만들 문서로 보고 빈 탭을 열고, 그 탭이 복원된 문서
+; 앞에 문서와 같은 이름으로 뜬다.
+;
+; 따옴표를 고쳐 넘겨도 옳지 않다. 인자는 그 실행에서 열 파일이지 세션이 아니다. 열려 있던 문서는 창
+; 복원이 되돌리고, 사용자가 그 사이 닫은 파일을 인자가 다시 열면 안 된다. 그래서 고치지 않고 뗀다.
+;
+; $CMDLINE은 쓸 수 있는 변수고, 이 훅은 .onInstSuccess보다 먼저 돈다. ` /ARGS`부터 끝까지 잘라내면
+; 그 앞의 `/R`은 남아 앱은 다시 뜨고, GetOptions는 `/ARGS`를 찾지 못해 빈 문자열을 넘긴다. 설치
+; 프로그램 경로에는 `/`가 올 수 없고 업데이터는 `/ARGS`를 자기 옵션 뒤에 붙이므로, 처음 나오는
+; ` /ARGS`가 그 옵션이다.
+!macro MARKPAD_DROP_RELAUNCH_ARGS
+  ${If} $UpdateMode = 1
+    Push $0
+    Push $1
+    StrCpy $0 0
+    ${Do}
+      StrCpy $1 $CMDLINE 6 $0
+      ${If} $1 == " /ARGS"
+        StrCpy $CMDLINE $CMDLINE $0
+        ${ExitDo}
+      ${EndIf}
+      IntOp $0 $0 + 1
+    ${LoopUntil} $1 == ""
+    Pop $1
+    Pop $0
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro MARKPAD_DROP_RELAUNCH_ARGS
   !insertmacro MARKPAD_REGISTER_OPEN_WITH
   !insertmacro MARKPAD_REGISTER_FILE_ICON
 
